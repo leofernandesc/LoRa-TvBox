@@ -1,45 +1,42 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Estado:** proposta arquitetural v0.1, sujeita à revisão com a equipe e o orientador. **Não há firmware implementado neste repositório.**
+> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. Ainda **não existe firmware implementado** neste repositório.
 
-## Objetivo
+## Documento principal
 
-Estudar e desenvolver a comunicação LoRa entre embarcações fluviais que coletam registros de GPS e parâmetros ambientais (CO, CO₂ e temperatura), mantêm seus registros durante períodos sem infraestrutura e trocam informações quando se encontram. Nesta fase, o hardware de referência informado é **Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262)**, com subvariante/revisão da placa ainda a confirmar. Ao encontrar um **gateway fixo em terra firme** (por exemplo, em um porto ou vila), a embarcação transfere tanto os registros originados nela quanto os registros de outras embarcações que armazenou durante o percurso, evitando retransmitir o que o gateway já possui.
+**[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese do funcionamento, diagrama da rede, decisões acordadas, testes iniciais e pendências para levar ao orientador.
 
-Nesta fase o escopo é **exclusivamente o subsistema LoRa/DTN no ESP32, com ESP-IDF**. Sensores físicos, armazenamento definitivo na TV-Box e integração ESP32–TV-Box ficam fora de escopo. Dados simulados e uma interface abstrata de armazenamento poderão ser usados em etapas futuras, sem fixar agora a tecnologia de persistência.
+## Visão geral
 
-## Visão proposta
+Embarcações de rios amazônicos geram medições ambientais georreferenciadas (temperatura, CO, CO₂, GPS) e podem ficar muito tempo sem internet. Elas trocam registros de modo oportunista e transportam informações próprias e de terceiros até **gateways fixos em terra**, instalados em portos ou comunidades. Os gateways gravam os dados localmente e sincronizam uma **base central pela internet**.
 
-- **Embarcação:** coleta (futuramente), transporta, descobre pares, recebe, mantém e replica registros, participando de sincronização bilateral.
-- **Gateway:** infraestrutura **fixa em terra firme** (porto, vila ou outro ponto estratégico) **conectada à internet**, que recebe **todo o acervo disponível** a bordo, de origens próprias e de terceiros; o objetivo da sessão é descarregar todos os registros que ainda faltem ao gateway, com ACK após persistência. A transferência LoRa é barco → gateway.
-- **Rede:** encontros oportunistas, comunicação LoRa ponto a ponto (*raw LoRa*, não LoRaWAN), com sessão e confirmações; não pressupõe conectividade permanente, malha estável nem rota até o gateway.
-- **Regra de retenção preferida:** ACK de **outro barco** não autoriza exclusão; depois de um **ACK autenticado de gateway referente a registro duravelmente armazenado**, o barco pode remover **somente esse registro confirmado**. Sem ACK válido, preserva o dado. A eventual confirmação de armazenamento na nuvem é distinta do recibo local do gateway; detalhes de segurança/journal seguem em definição.
-- **Prioridade:** registros mais recentes primeiro, independentemente da embarcação de origem; contatos de duração imprevisível permitem sincronização parcial. Qualquer estratégia futura para evitar retenção indefinida dos antigos deve respeitar essa prioridade principal.
+- **Hardware de referência:** Heltec LoRa V4 (a confirmar variante/revisão WiFi LoRa 32 V4; ESP32-S3 + SX1262).
+- **Implementação atual prevista:** ESP-IDF nativo; **LoRa P2P**, não LoRaWAN; protocolo **DTN** próprio.
+- **Descoberta:** beacons iniciais **10 s ±2 s** nos barcos e **5 s ±1 s** nos gateways; estabelecimento imediato de sessão após detecção. Tempos experimentais, condicionados a ToA/energia/regulamentação.
+- **Entre barcos:** uma sessão por rádio; troca bidirecional **half-duplex**, alternada em pequenos lotes, **um registro por pacote**, dados recentes primeiro; envio direto, sem inventário obrigatório; *best-effort*, sem retransmissão imediata obrigatória.
+- **Durante sessões:** snapshot inicial dos registros; novos dados entram em sessões seguintes; tratamento de duplicatas assíncrono no datalogger. Reencontros reiniciam pelos mais recentes, com cooldown por vizinho depois de sessões concluídas.
+- **Gateways:** têm prioridade, detectados também por janelas periódicas de escuta durante sessões barco–barco. Recebem todos os registros disponíveis no barco, inclusive de terceiros.
+- **Retenção:** apenas **ACK autenticado após armazenamento durável no gateway** autoriza apagar o registro confirmado no barco; gateway sincroniza depois com servidor central em fila persistente.
+- **Identidade e tempo:** registro = ID da embarcação de origem + contador persistente, com UTC do GPS como referência temporal.
+- **Segurança de primeira versão:** PSK comum, handshake e chave de sessão para integridade/autenticidade de mensagens e proteção anti-replay; sem criptografia de conteúdo ou assinatura fim a fim.
+- **Armazenamento em aberto:** TV Box com Linux/SQLite **ou** microSD. Não assumir que a Heltec guardará o histórico integral na RAM/flash interna.
 
+## Escopo e documentação
 
-## Requisitos de encontro já confirmados
+Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integração de sensores, driver concreto de armazenamento, aplicação de gateway conectada à internet e interface de usuário ficam **fora do escopo imediato**, embora seus contratos sejam considerados na arquitetura.
 
-- O contato entre barcos **não possui duração previsível**: as trajetórias podem ser opostas, paralelas ou transversais. O protocolo deve obter progresso útil desde os primeiros pacotes, sem exigir janela mínima de contato ou uma etapa longa de inventário antes de começar a transferir registros recentes.
-- Todo registro conserva permanentemente sua **origem** (ID do barco criador), mesmo quando transmitido por outro barco. O endereço do transmissor de um frame é distinto dessa origem.
-- O gateway recebe **todo o acervo disponível no barco**, incluindo dados replicados de terceiros. **Descarregar = transferir integralmente ao gateway**; a política preferida é **excluir progressivamente apenas os registros que o gateway confirmou ter armazenado duravelmente**, sem apagar pendentes em contatos interrompidos. A confirmação de uma sessão não deve servir como autorização genérica para apagar registros não confirmados.
-- O protocolo de rádio escolhido como baseline é **LoRa ponto a ponto (raw LoRa) + DTN própria**, não LoRaWAN, porque as embarcações precisam se comunicar diretamente fora do alcance de qualquer gateway.
-- **Conectividade confirmada:** gateways têm internet e podem compartilhar dados sem depender da distância entre instalações. **Arquitetura recomendada, ainda não aprovada:** cada gateway grava com segurança no local e sincroniza de forma assíncrona com um serviço/base central comum (topologia hub-and-spoke, em vez de comunicação direta ponto a ponto entre gateways). O backend da internet continua fora do escopo de implementação LoRa atual.
+- [Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md) — apresentação para o orientador.
+- [Arquitetura detalhada](docs/ARCHITECTURE.md).
+- [Protocolo conceitual](docs/PROTOCOL.md).
+- [Registro das decisões e pendências](docs/DECISIONS.md).
+- [Estratégia de validação](docs/VALIDATION.md).
+- [ESP-IDF e ferramentas](docs/TOOLING.md).
+- [Análise do legado](docs/LEGACY_REVIEW.md).
 
-## Documentação
+## Referências
 
-1. [Arquitetura e comportamento](docs/ARCHITECTURE.md)
-2. [Proposta de protocolo LoRa/DTN](docs/PROTOCOL.md)
-3. [Decisões tomadas e questões em aberto](docs/DECISIONS.md)
-4. [Estratégia de validação](docs/VALIDATION.md)
-5. [Ambiente ESP-IDF, MCP e ferramentas](docs/TOOLING.md)
-6. [Análise da implementação anterior](docs/LEGACY_REVIEW.md)
+- [Protótipo anterior — tv-box_baniwa](https://github.com/danilo-uea/tv-box_baniwa): experiência de integração serial/SQLite, **não** protocolo DTN a portar.
+- [Moreira et al., SBCUP 2026](https://sol.sbc.org.br/index.php/sbcup/article/view/43309): caracterização/otimização de parâmetros do enlace LoRa, não especificação de DTN.
+- [Documentação oficial ESP-IDF](https://docs.espressif.com/projects/esp-idf/).
 
-## Fontes
-
-- [Protótipo anterior](https://github.com/danilo-uea/tv-box_baniwa): referência histórica, não base para portar o protocolo.
-- [Moreira et al., *Otimização da Taxa de Dados LoRa através de Caracterização Prévia para Transmissão em Cenários de Floresta com Eficiência Energética*, SBCUP 2026](https://sol.sbc.org.br/index.php/sbcup/article/view/43309): estudo sobre desempenho do enlace e seleção de SF/BW/potência; **não apresenta um protocolo DTN de troca entre embarcações**.
-- [ESP-IDF — documentação oficial](https://docs.espressif.com/projects/esp-idf/).
-
-## Orientação de desenvolvimento
-
-Nenhuma implementação de firmware deve começar antes de esclarecer as questões críticas em [DECISIONS.md](docs/DECISIONS.md). Todos os tempos, frequências, tamanhos de mensagem e parâmetros RF eventualmente citados na documentação são hipóteses de projeto, não configurações aprovadas.
+**Nota:** escolhas aprovadas nesta documentação foram discutidas para **proposta ao orientador**; não representam testes de campo, conformidade RF verificada ou decisão final de implementação.

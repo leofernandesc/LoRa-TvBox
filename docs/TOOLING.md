@@ -1,6 +1,6 @@
-# ESP-IDF e ferramentas auxiliares — recomendações
+# ESP-IDF e ferramentas auxiliares — alinhamento com proposta v1.0
 
-**Situação:** nenhuma ferramenta está instalada/configurada por esta documentação. Hardware de referência informado: **Heltec LoRa V4**, que presumimos ser a **WiFi LoRa 32 V4 (ESP32-S3 + SX1262)**; confirmar V4 R2/R8, revisão V4.2/V4.3 e variante de frequência/potência antes de codificar pinagem e RF. Versão exata do ESP-IDF ainda em aberto.
+**Situação:** nenhuma ferramenta está instalada/configurada por esta documentação. Hardware de referência informado: **Heltec LoRa V4**, que presumimos ser a **WiFi LoRa 32 V4 (ESP32-S3 + SX1262)**; confirmar V4 R2/R8, revisão V4.2/V4.3 e variante de frequência/potência antes de codificar pinagem e RF. Versão exata do ESP-IDF ainda em aberto. Consultar antes a [Proposta Arquitetural v1.0](PROPOSTA_ARQUITETURAL_V1.md).
 
 ## 1. Framework
 
@@ -57,10 +57,10 @@ Uma skill específica deste projeto poderá ser criada no futuro com regras para
 - components/radio_hal/ (SX1262, front-end RF dependente da revisão V4)
 - components/discovery/
 - components/session/
-- components/inventory/
+- components/exchange/ (snapshot e envio direto; **sem inventário prévio obrigatório** no baseline)
 - components/transfer/
-- components/record_store/
-- components/gateway/
+- components/record_store/ (interface abstrata TV Box ou microSD; backend físico **não escolhido**)
+- components/gateway/ (ACK de persistência e descarregamento; backend internet fora do escopo)
 - components/telemetry/
 - test/ (testes de unidades e de protocolo; organização conforme suporte da versão IDF)
 - tools/ (simulações e análise de logs em ambiente hospedeiro)
@@ -71,9 +71,12 @@ Uma skill específica deste projeto poderá ser criada no futuro com regras para
 
 ## 6. Regras propostas de uso do Codex
 
-- Primeiro consultar README, ARCHITECTURE, PROTOCOL, DECISIONS, VALIDATION.
+- Primeiro consultar README, PROPOSTA_ARQUITETURAL_V1, ARCHITECTURE, PROTOCOL, DECISIONS e VALIDATION.
 - Não presumir modelo, pinagem, biblioteca, banda nem configuração RF.
 - Para APIs ESP-IDF usar documentação oficial/MCP e registrar versão e alvo.
+- Respeitar a distinção: entre barcos, **best-effort, envio direto e deduplicação assíncrona**; no gateway, **ACK autenticado após persistência durável** e exclusão de IDs confirmados.
+- Beacons **10 s ±2 s (barcos)** e **5 s ±1 s (gateways)** são hipóteses de teste, não valores certificados; não aplicar sem caracterizar tempo no ar, colisões e restrições RF.
+- Não incluir código concreto de TV Box, cartão SD, servidor central ou aquisição de sensores na fase atual sem nova aprovação.
 - A cada entrega pequena: revisão arquitetural, compilação com target conhecido, teste determinístico, logs/evidências.
 - Nunca flash, deploy ou mudança de hardware sem instrução específica.
 - Evitar simular “aprovado no campo” com um teste de bancada.

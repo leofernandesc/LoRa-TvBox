@@ -1,133 +1,96 @@
-# Protocolo de encontro e sincronização — proposta v0.1
+# Protocolo de comunicação LoRa/DTN — especificação conceitual v1.0
 
-**Status:** esboço funcional; **não** é especificação binária pronta para implementação. O objetivo é discutir comportamento, contratos e garantias antes de escolher chip, taxa ou tamanho de pacotes.
+> **Não é um formato binário pronto para codificação.** Consolida as escolhas de planejamento da [Proposta Arquitetural v1.0](PROPOSTA_ARQUITETURAL_V1.md), sujeitas à revisão do orientador.
 
-## 1. Camada física e modo da rede
+## 1. Modelo de comunicação
 
-- Usar **LoRa ponto a ponto (raw LoRa)** como enlace de datagramas próprio. Não pressupor LoRaWAN, join de network server, classe A/B/C nem ADR de LoRaWAN.
-- Um transceptor típico opera em half-duplex. Toda sessão define **quem transmite agora** e **quem escuta**.
-- Começar com perfil RF compartilhado de descoberta; eventuais alterações de SF/BW/potência durante sessões exigem handshake bilateral, retorno seguro ao canal de descoberta e métricas de benefício.
-- Definir banda, canal, potência, preâmbulo, SF, BW, CR e CRC físico **somente após escolher hardware e consultar requisitos de homologação e espectro aplicáveis no Brasil**. O antigo valor fixo de 915 MHz é histórico, não valor aprovado nesta revisão.
-- Não presumir alcance, taxa útil ou duty cycle de um artigo voltado a floresta; validá-los no cenário fluvial.
+- **LoRa P2P raw**, não LoRaWAN. Heltec V4 com rádio SX1262 opera em **half-duplex**; transmitir e receber ocorrem em instantes diferentes.
+- **Um encontro/sessão ativa por rádio**, com turnos alternados em pequenos lotes entre barcos.
+- **Sem inventário inicial obrigatório** entre embarcações. Envio direto por prioridade temporal, um registro ambiental por pacote de dados.
+- **Duas políticas distintas:** barco↔barco **best-effort** (sem retransmissões imediatas obrigatórias) e barco→gateway **upload confirmado** (com retomada de pendentes).
+- **Registro recebido por barco ≠ entregue ao destino final**. ACK de outro barco, caso utilizado por controle de sessão, **nunca autoriza apagar o registro de origem**.
 
-## 2. Tipos lógicos de mensagens (nomes provisórios)
+## 2. Descoberta de vizinhos
 
-| Tipo | Finalidade | Informações mínimas |
-|---|---|---|
-| HELLO | Anunciar presença | versão, node_id, tipo de nó, capacidades, token aleatório |
-| HELLO_ACK / SESSION_OPEN | Aceitar encontro | remetente, destino, session_id, papel de coordenação |
-| INV_SUMMARY | Informar estado do inventário | geração/versão do índice, escopo, quantidade, resumo verificável |
-| INV_PAGE | Enumerar candidatos por página | cursor, lista ordenada de record_id, indicador de continuação |
-| WANT | Solicitar dados ausentes | IDs ou intervalo/cursor, limite de resposta |
-| DATA | Transportar registro ou fragmento | record_id, metadados, conteúdo, índice de fragmento quando necessário |
-| DATA_ACK | Confirmar dado aceito/persistido | session_id, record_id, resultado, janela/seq |
-| TURN / FLOW_CONTROL | Alternar sentido, controlar fluxo | próximo emissor, orçamento, janela |
-| SESSION_END | Informar fim consensual | razão (completo/parcial), contadores, resumo opcional |
-| ERROR | Rejeição de versão, capacidade, formato ou timeout | código, contexto mínimo |
+O beacon lógico `HELLO` anuncia versão de protocolo, tipo `BOAT` ou `GATEWAY`, ID e informações estritamente necessárias à descoberta. O conteúdo de beacon anterior ao handshake é **não confiável**.
 
-Esta lista deverá ser reduzida/normalizada após simular o tráfego. Não é necessário manter dez tipos distintos se um formato mais compacto e verificável for suficiente.
+| Emissor | Intervalo nominal para testes | Jitter preliminar |
+|---|---:|---:|
+| Barco | **10 s** | **±2 s** |
+| Gateway fixo | **5 s** | **±1 s** |
 
-## 3. Identidade dos registros
+Jitter/backoff devem reduzir colisões, mas não garantem descoberta. O rádio precisa estar em RX para escutar beacons; ocupado em TX não os recebe. Configuração deve ser reavaliada com SF/BW, ToA, ocupação do canal, autonomia e requisitos legais.
 
-Recomendação inicial:
+Ao detectar vizinho compatível, tentar abrir sessão **imediatamente**, sem aguardar inventário de vizinhos. Resolver negociações simultâneas com desempate por ID e backoff. Durante sessão barco–barco, prever **janelas periódicas coordenadas de escuta** para gateway. Detecção de gateway autenticado tem prioridade; trocar de sessão apenas em ponto seguro.
 
-- **node_id:** identificador persistente e único por embarcação; provisionamento a definir. Cada gateway fixo também terá identidade própria em domínio distinto ou com tipo de nó explícito.
-- **record_id:** (origin_node_id, origin_epoch, local_sequence), ou identificador equivalente que não se repita após reset/flash.
-- **captured_at:** timestamp de coleta, com informação de validade/qualidade; **nunca** usar simplesmente uptime do ESP32 como horário absoluto.
-- **Campos do registro:** CO, CO₂, temperatura, latitude, longitude, estado/validade das medições, versão de schema e referências de unidades. A presença ou ausência de GPS fix/medição é representada explicitamente.
-- **received_at e último retransmissor:** metadados locais, distintos dos dados imutáveis da origem. O frame LoRa transporta um `sender_node_id` (barco que transmite agora) que **não substitui** o `origin_node_id` dentro do `record_id`. Um gateway deve indexar e consultar dados por origem sem atribuir medições ao barco transportador.
+## 3. Handshake e autenticação
 
-Caso o identificador de origem inclua sequência persistida, deve ser definido como a contagem é recuperada sem gerar duplicatas após falha de energia. Um hash de conteúdo **isolado** não distingue duas leituras legítimas iguais.
+1. Identificar IDs e papéis declarados dos nós.
+2. Autenticar **conhecimento de PSK comum à rede**, sem transmiti-la.
+3. Usar nonces frescos e identificador de sessão para derivar uma **chave temporária de integridade/autenticação** das mensagens da sessão.
+4. Vincular MAC de integridade à identidade alegada do emissor, destinatário, ID de sessão e número/nonce de mensagem, prevenindo replay no escopo definido.
 
-Ordenação “mais recente primeiro” usa captured_at quando confiável; se não, aplicar política determinística de fallback (contador local, ordenação por origem, metadados de qualidade). Empates têm desempate estável.
+**Segurança assumida:** a PSK autentica **pertencimento ao grupo**, não identidade única independente. Um nó com PSK pode se passar por outro ID. Não haverá **criptografia do conteúdo ambiental** nem assinatura digital fim a fim dos registros. Detalhes de algoritmo, formato de MAC, comprimento de tag, derivação e ciclo de chaves **em aberto**.
 
-## 4. Sessão barco–barco
+## 4. Identificação dos registros
 
-1. Descoberta por beacon curto com jitter e backoff.
-2. Desempate determinístico de iniciador (por exemplo, comparar IDs) para evitar dois mestres; o identificador de sessão combina identidade de ambos e nonce.
-3. Iniciar **reconciliação incremental e ordenada por recência**, usando páginas pequenas do inventário e pedidos de registros em falta. Não exigir um inventário completo antes da primeira entrega útil. Igualdade de contagem **não prova igualdade de conjuntos**; resumidores probabilísticos devem ser confirmados.
-4. Cada lado determina registros faltantes **por página** e começa a transferi-los sem esperar varrer todo o histórico.
-5. Organizar a fila por timestamp de captura decrescente, considerando **registros de todas as origens**, sem dar prioridade especial a dados do próprio barco.
-6. Solicitar e transmitir registros ausentes, alternando sentidos em rodadas limitadas.
-7. Receptor valida frame, verifica record_id, persiste de modo idempotente e envia DATA_ACK correspondente.
-8. Após ACK **de outro barco**, transmissor marca “par conhece registro” como otimização **apenas para aquela sessão**. **Preserva o registro local; a remoção é permitida somente por confirmação válida de um gateway terrestre**, conforme a política de retenção.
-9. Se o sinal desaparecer, encerrar localmente após timeout e retornar à descoberta. Um contato futuro realiza nova reconciliação; não precisa restaurar sessão antiga pelo mesmo ID.
+- `node_id`: identidade única e persistente da embarcação.
+- `record_id = (origin_node_id, persistent_sequence)`: identifica **cada medição** e continua igual em todos os saltos. Contador não pode ser reutilizado após reinício.
+- `sender_node_id`: dispositivo que está transmitindo este **frame**, não necessariamente a origem do registro.
+- `captured_at_utc`: instante de aquisição quando GPS fornece tempo válido; metadado informa se veio de GPS, estimativa de relógio local sincronizado ou valor desconhecido.
+- Conteúdo ambiental previsto: temperatura, CO, CO₂, latitude/longitude, indicadores de validade e unidades. Esquema e codificação exatos não estão aprovados.
 
-### Consistência e ACK
+Datas de diferentes origens são ordenadas por recência quando confiáveis; fallback para dados sem horário válido será especificado depois. Não confundir relógio sem sincronização com relógio GPS.
 
-**Entrega no enlace** não equivale a **persistência no destino**. Se o armazenamento confiável não estiver disponível, o nó deve indicar falta de capacidade/erro e não responder com ACK de persistência. Um ACK extraviado pode provocar reenvio; a inserção deve ser idempotente.
+## 5. Sessão barco–barco (baseline aprovado)
 
-Não afirmar “exactly-once delivery” por rádio. O objetivo é transmissão com repetição quando necessário e **efeito de armazenamento lógico uma vez por record_id**, desde que a camada persistente respeite o contrato.
+1. Cada lado solicita ao **datalogger** um snapshot lógico dos registros disponíveis no começo da sessão, incluindo registros de terceiros, ordenados por recência.
+2. Novos registros coletados durante a sessão **não entram** nesse snapshot.
+3. O transmissor envia **um registro por pacote LoRa**, em pequenos lotes consecutivos; depois passa a vez ao outro barco. Tamanho do lote e controle de fluxo serão medidos, não fixados agora.
+4. O receptor faz validação mínima da integridade de frame/mensagem, coloca o pacote em **buffer limitado** e encaminha ao armazenamento de longo prazo. **Deduplicação posterior ou concorrente em segundo plano**, identificando registros pelo `record_id`, não impede os próximos recebimentos.
+5. Dados duplicados podem ocupar rádio/buffer temporariamente; o processo deve ter política explícita para indisponibilidade/lotação do datalogger. Não declarar persistência apenas porque o pacote entrou em RAM.
+6. **Sem retransmissão imediata obrigatória** de registros não recebidos. O barco emissor mantém todos os seus registros até receber ACK válido de gateway.
+7. Finalizada a sessão, não persistir cursor por vizinho. No próximo encontro, recomeçar pelos registros recentes. Aplicar **cooldown após encontros concluídos** com o mesmo ID, exceto gateways; duração a definir.
+8. Se o contato cair, retornar à descoberta. A sincronização pode ser parcial; não prometer bases iguais nem entrega garantida entre barcos.
 
-### Igualdade de bases e escopo
+**Mecanismos futuros, não requisitos do baseline:** inventário incremental, pedidos de IDs faltantes, ARQ seletivo barco↔barco, otimização de histórico antigo ou conhecimento durável do estado de vizinhos. Podem ser comparados experimentalmente se a redundância for alta.
 
-Para afirmar “sincronizados”, é necessário definir **qual conjunto** é comparado (por exemplo, todo histórico retido, não somente últimas 100 amostras) e lidar com novos registros sendo gerados durante a sessão. Sugestão para MVP: congelar a visão inicial de inventário com watermark/versionamento, finalizar esse conjunto e tratar novos dados no contato seguinte ou em rodada adicional.
+## 6. Sessão barco→gateway (política confiável)
 
-## 5. Prioridade, justiça e interrupções
+O gateway terrestre anuncia seu papel e precisa concluir **autenticação de sessão** antes que qualquer ACK possa autorizar exclusão.
 
-“Mais recente primeiro” deve valer nos **dois sentidos**, não significa que A transmite toda sua fila antes de B iniciar.
+- O barco oferece **todo o acervo disponível**, inclusive registros de outras origens, do mais recente para o mais antigo.
+- O gateway grava cada registro (ou confirma que já está gravado) **de modo durável e idempotente** e emite ACK autenticado relacionado ao(s) `record_id` exato(s).
+- Somente registros cobertos por **ACK válido do gateway** podem ser removidos localmente. Dados pendentes, erro de armazenamento, sessão interrompida ou ACK perdido **não** autorizam exclusão.
+- Se o barco retransmitir um registro já gravado, o gateway deve deduplicar e confirmar novamente; não assumir *exactly-once* no rádio.
+- Encerramento por interrupção é **descarregamento parcial**, mesmo que registros já confirmados tenham sido apagados. Descarregamento integral significa confirmação de todos os registros definidos para a sessão.
 
-Proposta de agendamento: TURN com orçamento pequeno de N registros ou X segundos (variáveis experimentais), alternando A → B e B → A para que **ambos tenham chance de entregar os registros recentes mesmo em contatos muito curtos**. A duração real do encontro **não pode ser conhecida antecipadamente**, portanto nenhuma fase pressupõe X segundos disponíveis; N/X são apenas limites locais de turno. Os dados mais recentes precedem os antigos. Caso registros históricos deixem de avançar sob tráfego recente contínuo, documentar o conflito de objetivos e discutir uma política explícita com o orientador; nenhuma quota para antigos é aprovada automaticamente.
+**Duas confirmações separadas:**
+1. ACK **LoRa** gateway→barco: dados persistidos localmente; pode autorizar exclusão no barco.
+2. Confirmação **internet** servidor central→gateway: dados persistidos na base unificada; permite avançar fila persistente do gateway.
 
-Se há três ou mais barcos, MVP mantém **uma sessão por transceptor**; os demais aguardam; colisões de beacons e starvation de pares devem ser medidos.
+A sincronização via internet não bloqueia o encontro LoRa, mas o gateway **não pode confirmar** dados que não consegue preservar até sua entrega central. A aplicação de backend não integra esta etapa do firmware.
 
-## 6. Gateway: upload com confirmação
+## 7. Mensagens lógicas possíveis (ainda não congeladas)
 
-O gateway é um **nó fixo em terra firme** (porto, vila ou localidade estratégica) **com conectividade à internet**, podendo compartilhar informações com gateways remotos sem limite de distância do LoRa. O objetivo da sessão LoRa é **descarregamento de todo o acervo disponível**, não apenas registros que o barco criou. Ele divulga perfil próprio no HELLO. No encontro:
+| Mensagem conceitual | Papel |
+|---|---|
+| HELLO | Beacon de descoberta com tipo e ID declarados |
+| SESSION_OPEN / AUTH | Abertura e autenticação com nonces |
+| DATA | Um registro ambiental com IDs de origem e transmissor |
+| TURN / FLOW | Alternância de lotes, limites e controle de sessão |
+| GATEWAY_ACK | Confirmação autenticada da persistência do(s) registro(s) no gateway |
+| SESSION_CLOSE / ERROR | Encerramento ou falha |
 
-- barco anuncia de forma incremental seu inventário de **todos os registros disponíveis**, próprios e de terceiros, começando pelos mais recentes; a identidade de origem de cada medição é imutável e não se confunde com a identidade do barco transportador;
-- gateway solicita registros faltantes e responde ACK **após armazenamento durável**. Para permitir exclusão, a confirmação deve estar inequivocamente vinculada à identidade do gateway, sessão e `record_id` (ou conjunto exato de IDs);
-- barco pode registrar recibos de gateway para não reenviar desnecessariamente; a sessão só sinaliza **descarregamento completo** se o gateway confirmar todos os registros previstos no conjunto sincronizado; encontros interrompidos produzem descarregamento **parcial**, que será retomado;
-- o gateway atua principalmente como **coletor**, sem exigir troca bilateral de todos os dados com a embarcação na fase inicial;
-- **Política de retenção preferida:** cada registro próprio ou recebido de terceiros pode ser removido localmente **após ACK válido de persistência no gateway**; um contato interrompido nunca autoriza exclusão dos registros que ficaram sem confirmação. O protocolo deve expor eventos de confirmação para uma camada futura de armazenamento, sem implementar TV-Box agora.
-- **Recuperação:** se um ACK se perder, o barco mantém o registro e pode retransmiti-lo; o gateway responde de modo idempotente quando já o armazenou. Se faltar energia após o ACK, a lógica de estado/limpeza deve garantir que somente registros previamente confirmados sejam eliminados.
-- **Prevenção de reaquisição:** depois de apagar o corpo de um registro, outro barco ainda pode tentar retransmiti-lo. Avaliar índice/recibo compacto dos IDs confirmados, com retenção limitada, de modo que o histórico apagado não volte a consumir armazenamento desnecessariamente.
-- **Gateways conectados pela internet:** o compartilhamento entre G1 e G2 é um requisito; propõe-se consolidar ambos em um serviço central. A sincronização pela internet será assíncrona e confiável. A remoção local do barco depende do ACK de persistência durável de um gateway autorizado, não do resultado imediato do envio à nuvem. Na ausência de armazenamento confiável e recuperação de fila no gateway, não emitir ACK que autorize exclusão.
+Nomes, tamanho, bytes e formato de controle **não são aprovados**; poderá haver fusão entre mensagens. ACKs de gateway podem confirmar IDs individuais ou conjuntos exatos, a escolher. Não criar automaticamente INV_PAGE/WANT/ARQ como requisito do baseline.
 
-Um ACK sem identidade confiável de gateway, `session_id` e `record_id` válido (ou lista exata de registros confirmados) não autoriza marcar “entregue” **nem excluir dados**. ACK barco↔barco nunca produz exclusão.
+## 8. Pontos de especificação posterior
 
-### Dois níveis de confirmação (conceito; integração futura)
+- Tipo/tamanho de campo, versão, serialização independente de memória C, CRC de rádio e MAC de aplicação.
+- Se um registro completo cabe no payload permitido após cabeçalhos e tag MAC; se não, rever codificação ou definir fragmentação.
+- SF, BW, CR, canal, potência, antena, ToA e conformidade RF; intervalo de TX/RX e janela de descoberta.
+- Tempo de handshake, tamanho/tempo dos turnos, cooldown, timeout, comportamento de três barcos audíveis.
+- Persistência de sequência, concorrência RX→datalogger, limite/falha de buffer, recuperação após falha, tombstone de registros já entregues.
+- Estratégia de provisionamento e renovação da PSK, mitigação de falsificação de ID dentro do grupo.
 
-1. **ACK LoRa gateway → barco:** prova que os `record_id` especificados foram persistidos de forma durável no gateway; pode autorizar exclusão da cópia no barco conforme a política aprovada.
-2. **Confirmação internet servidor central → gateway:** prova ingestão/deduplicação na base compartilhada; permite ao gateway avançar sua fila de sincronização durável. Não pode ser presumida a partir do ACK LoRa.
-
-Requisito de segurança: se a internet estiver indisponível no momento do encontro, o gateway só deve reconhecer dados se puder retê-los de modo íntegro até conseguir sincronizá-los. Caso contrário, deve sinalizar indisponibilidade para não provocar perda do único exemplar.
-
-## 7. Enquadramento e versão
-
-Requisitos para o frame binário futuro (formato exato aberto):
-
-- marcador/versão de protocolo e tipo;
-- node_id origem do frame, destinatário ou broadcast;
-- session_id e número sequencial do frame;
-- payload_length validado e corpo por tipo;
-- integridade no enlace (CRC de rádio e, se necessário, checksum da aplicação);
-- parsing explícito com ordem de bytes e limites, sem enviar uma struct de C diretamente na memória;
-- compatibilidade de versões e comportamento ao encontrar nó incompatível;
-- controles mínimos de autenticidade/replay conforme análise de ameaça.
-
-Não adicionar floats em memória e padding de compilador diretamente ao pacote de RF; especificar unidades e codificação de números inteiros escalonados ou outro esquema portátil. Não colocar comandos de armazenamento/TV-Box no frame de rádio.
-
-**Payload / fragmentação:** só decidir após calcular tamanho real dos registros e overhead do protocolo. O SX127x/SX126x possuem limitações de payload/fifo e o limite prático pode ser inferior ao máximo nominal. Se necessário, fragmentar com índices e reagrupamento validado, nunca assumir que uma amostra completa cabe em um frame.
-
-## 8. Controle de tempo e energia
-
-Mensurar tempo no ar por formato de frame e parâmetros de RF; o timeout precisa incluir ToA, virada TX→RX, latência de persistência e margem para interferência. Backoff randomizado reduz colisões; não elimina o problema de nó oculto. A duração e periodicidade dos beacons dependerão do perfil energético: RX contínua pode ter impacto relevante na bateria.
-
-Selecionar configuração RF inicialmente **fixa** e conservadora; criar coleta de RSSI, SNR, PDR, ToA e energia estimada/medida para comparar posteriormente adaptação, sem implementar LoRaBB como requisito agora.
-
-## 9. Segurança e confiança
-
-- Escolher como node_id e identidade do gateway serão provisionados/verificados.
-- Um beacon/ACK malicioso pode inundar armazenamento ou causar falsa confirmação de upload. Não assumir autenticidade pelo ID legível.
-- Prever limite de taxa, limite de sessão, validação de tamanho e deduplicação antes de persistir.
-- Avaliar autenticação criptográfica de frames, proteção anti-replay e privacidade de localização. Criptografia não é sinônimo de integridade/autenticidade.
-- Documentar estratégia de chaves antes de testes em campo com dados reais.
-
-## 10. Próximas decisões obrigatórias
-
-Ver [DECISIONS.md](DECISIONS.md): modelo exato de ESP32/rádio; origem do timestamp; taxa de geração; **densidade de encontros** (não uma duração mínima previsível); política de retenção; perfil RF legal; confiabilidade de armazenamento; modelo de identidade e segurança. Gateway fixo, upload de registros próprios e de terceiros, e ordem recente → antiga estão confirmados.
-
-## 11. Alerta de pesquisa
-
-O trabalho de Moreira et al. (SBCUP 2026) investiga **adaptação de parâmetros físicos LoRa**, não a camada de descoberta/DTN. Seus dados podem inspirar o plano de medição e uma evolução futura, mas não constituem validação do protocolo aqui descrito.
+Ver [VALIDATION.md](VALIDATION.md) para testes que devem anteceder qualquer afirmação de desempenho.

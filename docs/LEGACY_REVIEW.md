@@ -17,19 +17,19 @@
 | Aspecto antigo | Problema novo | Correção conceitual |
 |---|---|---|
 | Transmissor não recebe dados alheios | Barcos precisam trocar ambos os sentidos | Nós móveis simétricos |
-| Intermediário é só encaminhador | Barcos carregam registros por longos períodos | Replicação e inventário local |
-| ACK elimina pendente | Pode apagar a única cópia transportável de dados | ACK indica aceitação; exclusão só por política |
-| FIFO busca esvaziar fila | Professor quer recentes primeiro | Priorização com justiça e sincronização diferencial |
-| Mensagem única DATA/ACK | Falta descoberta/sessão/inventário/pedido | Protocolo de encontro explícito |
+| Intermediário é só encaminhador | Barcos carregam registros por longos períodos | Replicação e armazenamento de registros próprios e alheios |
+| ACK elimina pendente | Pode apagar a única cópia transportável de dados | **ACK entre barcos não autoriza apagar**; apenas ACK autenticado e durável do gateway autoriza excluir registro confirmado |
+| FIFO busca esvaziar fila | Professor quer recentes primeiro | Prioridade recente→antigo; **envio direto em pequenos lotes**, sem inventário obrigatório no baseline |
+| Mensagem única DATA/ACK | Falta descoberta, autenticação, controle de sessão e turnos | Protocolo de encontro explícito, com handshake PSK e gateway prioritário |
 | Tempo do mock vindo de millis() | Uptime não é horário de captura absoluto | Timestamp com fonte/validade |
 | Formato único raw struct C/Python | Fragilidade de versão, endianness e schema | Frame versionado e serialização explícita |
 | Campos de temperatura/umidade | Novos parâmetros incluem CO e CO₂ | Schema de amostra a definir |
-| Pinos/radio Arduino hard-coded | Novo chip e transceptor desconhecidos | Driver abstraído e configurável |
+| Pinos/radio Arduino hard-coded | Nova placa de referência **Heltec LoRa V4 com SX1262** | Driver ESP-IDF abstraído; pinagem depende da revisão exata |
 | ACK de próximo salto prova apenas recepção | Não assegura entrega final ao gateway | Confirmação específica e durável no gateway |
 
 ## 3. Ideias aproveitáveis
 
-IDs de origem e sequência, ACKs vinculados a registro, deduplicação idempotente, uso de armazenamento não volátil, simulação de sensores, logs e preocupações com reconexão. Reutilizar **conceitos**, não o pacote binário nem a estrutura de papéis.
+IDs de origem e sequência, ACKs vinculados a registro, deduplicação idempotente, uso de armazenamento não volátil, simulação de sensores, logs e preocupações com reconexão. **A TV Box com Linux/SQLite permanece candidata a datalogger**, em comparação com microSD; a escolha não está fechada. O baseline novo prevê deduplicação **assíncrona** no armazenamento e **nenhum inventário inicial obrigatório** entre barcos. Reutilizar **conceitos**, não o pacote binário nem a estrutura de papéis.
 
 ## 4. Segurança do legado
 
