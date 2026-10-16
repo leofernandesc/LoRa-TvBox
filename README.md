@@ -4,7 +4,7 @@
 
 ## Documento principal
 
-**[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese do funcionamento, diagrama da rede, decisões acordadas, testes iniciais e pendências para levar ao orientador.
+**[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.
 
 ## Visão geral
 
