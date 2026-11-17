@@ -9,7 +9,8 @@ typedef enum { LTV_RADIO_OK, LTV_RADIO_UNSUPPORTED, LTV_RADIO_INVALID,
 typedef enum { LTV_RADIO_INIT, LTV_RADIO_PREPARE, LTV_RADIO_SEND,
                LTV_RADIO_SAFE } ltv_radio_command_t;
 typedef enum { LTV_EVENT_NONE, LTV_EVENT_DONE, LTV_EVENT_RX,
-               LTV_EVENT_TIMEOUT, LTV_EVENT_ERROR } ltv_radio_event_kind_t;
+               LTV_EVENT_TIMEOUT, LTV_EVENT_ERROR,
+               LTV_EVENT_RX_BAD_LENGTH } ltv_radio_event_kind_t;
 typedef struct {
     ltv_radio_event_kind_t kind;
     size_t length;

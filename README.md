@@ -14,6 +14,8 @@
 
 > **Etapa 2B.2E (código para validação):** verificador conservador de pré-TX: exige documentação RF e calcula margem de EIRP, mas **não autoriza nem inicia transmissão**. Sem evidências, o firmware reporta `RF PREFLIGHT BLOCKED`. [Especificação](docs/BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md).
 
+> **Etapa 2B.2F (ponte RX em software):** o resultado de `ra02_radio_poll_frame` agora é convertido para eventos do `link_transport`, com interpretação e contadores comuns ao codec/tracker. Testes host cobrem o adaptador e os limites, mas **não houve nesta entrega recepção física, gravação de placas ou transmissão RF**. O backend TX embarcado permanece `UNSUPPORTED` e a FSM `LOCKED`. [Especificação e roteiro de validação](docs/BENCH_RA02_STAGE2B2F_RX_BRIDGE.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

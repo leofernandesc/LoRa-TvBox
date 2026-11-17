@@ -16,13 +16,35 @@ relógio, prepara um PING e pede SEND somente no estado READY. Eventos DONE
 avançam a FSM; timeout cancela sem retry. Abort é idempotente e SAFE cancela
 operação pendente. Falha de backend é contabilizada e propagada.
 
-O backend de produção desta interface é uma política restritiva: INIT/PREPARE/
-SEND retornam UNSUPPORTED e SAFE não acessa hardware. O diagnóstico RX existente
-em ra02_radio permanece independente. Não alegamos uma HAL completa para RX:
-a futura ponte deverá traduzir eventos de ra02_radio_poll_frame para RX e usar
-as métricas físicas já calculadas no driver. O SX1262 poderá traduzir seus
-próprios eventos para o mesmo contrato sem mudar codec/FSM. Nenhuma ponte TX
-física foi implementada. O preflight informativo não é parâmetro do transporte.
+O backend TX de produção continua sendo uma política restritiva: INIT/PREPARE/
+SEND retornam UNSUPPORTED e SAFE não acessa hardware. Nenhuma ponte TX física
+foi implementada. O preflight informativo não é parâmetro do transporte.
+
+## 2B.2F — ponte somente RX
+
+`ra02_rx_adapter.c` converte o resultado do polling `ra02_radio_poll_frame`
+em `ltv_radio_event_t`, sem SPI/GPIO próprios e sem criar um comando de envio.
+`rx_ingress.c` interpreta os eventos de RX através do mesmo `link_packet` e
+`link_tracker` usados nos testes de integração; o firmware usa essa ponte na
+janela RX de 10 segundos. A separação mantém o adaptador específico do SX1278
+fora do codec genérico e deixa espaço para um futuro adaptador SX1262.
+
+- `RxDone` sem CRC inválido: preserva bytes (até 43), tamanho, RSSI/SNR em q4 e
+  `simulated=false`; decodifica e aplica whitelist de peer e sequência.
+- FIFO de 44 a 64 bytes: propaga o comprimento sem copiar bytes/truncar; o
+  ingresso classifica como quadro de enlace malformado por tamanho.
+- CRC inválido, tamanho inválido do rádio e timeout viram eventos distintos,
+  com contadores separados; `TxDone` não é aceito no caminho RX.
+- Falha de polling registra `radio_error`, encerra a escuta e tenta retornar
+  a standby. Após erro, o staging diagnóstico da FIFO TX é ignorado.
+- Payload recebido nunca aparece nos logs; aceitação, peer, sequência e as
+  métricas nominais continuam visíveis como antes.
+
+O adaptador e o ingresso têm testes host com vetores determinísticos, inclusive
+quadros longos, truncados, versão inválida, duplicata e sequência fora de ordem.
+**Estes testes não exercitam a FIFO RX física nem demonstram recepção real.**
+O backend `host_link.c` e sua simulação A↔B permanecem independentes deste
+ingresso de produção. O bloqueio RF permanece inalterado.
 
 Limite experimental: sequência reinicia em 1 após reset explícito dos nós lógicos;
 não é identidade DTN persistente nem proteção anti-replay. O tracker preservado

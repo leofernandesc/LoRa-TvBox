@@ -78,6 +78,18 @@ fi
   "$ROOT/tests/host/test_link_e2e.c" -o "$BIN"
 "$BIN"
 
+# Stage 2B.2F: production RX bridge tested on host with deterministic
+# SX1278 poll results; no ESP-IDF, GPIO, SPI or TX entrypoint involved.
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/link_transport/include" \
+  -I "$ROOT/components/ra02_radio/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/components/link_transport/rx_ingress.c" \
+  "$ROOT/components/ra02_radio/ra02_rx_adapter.c" \
+  "$ROOT/tests/host/test_ra02_link_rx_bridge.c" -o "$BIN"
+"$BIN"
+
 # Verify production compilation excludes simulation entrypoints and rejects
 # attempts to combine the host-only opt-in with an ESP-IDF build.
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \

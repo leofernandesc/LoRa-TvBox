@@ -9,7 +9,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "ra02_radio.h"
+#include "ra02_rx_adapter.h"
 #include "link_packet.h"
+#include "link_rx.h"
 #include "bench_tx_plan.h"
 #include "bench_tx_fsm.h"
 #include "bench_rf_gate.h"
@@ -25,7 +27,7 @@ void app_main(void)
     const char *role = "NODE_A";
     const uint16_t peer_id = 2u;
 #endif
-    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2E (RF preflight gate, TX locked)");
+    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2F (physical RX bridge, TX locked)");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d, expected_peer=%u",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID, (unsigned)peer_id);
     ESP_LOGW(TAG, "RF TX DISABLED: TX FIFO staging only; no PA or TX mode");
@@ -116,9 +118,13 @@ void app_main(void)
     }
     ESP_LOGI(TAG, "RX continuous OK: RegOpMode(0x01)=0x8D; TX DISABLED");
 
-    ltv_link_tracker_t tracker = {.expected_peer_id = peer_id};
-    uint32_t crc_errors = 0u, invalid_lengths = 0u, malformed = 0u;
-    uint32_t unexpected_peer = 0u, radio_timeouts = 0u;
+    ltv_link_rx_t link_rx = {0};
+    if (!ltv_link_rx_init(&link_rx, peer_id)) {
+        ESP_LOGE(TAG, "RX transport initialization failed");
+        (void)ra02_radio_stop_receive();
+        ra02_radio_deinit();
+        return;
+    }
     uint8_t frame_buffer[RA02_RX_FRAME_MAX];
     bool radio_error = false;
 
@@ -132,44 +138,56 @@ void app_main(void)
         ret = ra02_radio_poll_frame(frame_buffer, sizeof(frame_buffer), &event);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "RX poll failed: %s", esp_err_to_name(ret));
+            const ltv_radio_event_t error = {.kind = LTV_EVENT_ERROR};
+            ltv_link_rx_outcome_t outcome = {0};
+            (void)ltv_link_rx_ingest(&link_rx, &error, &outcome);
             radio_error = true;
             break;
         }
-        switch (event.kind) {
-        case RA02_RX_FRAME: {
-            ltv_link_packet_t packet = {0};
-            const ltv_link_decode_result_t decoded =
-                ltv_link_packet_decode(frame_buffer, event.length, &packet);
-            if (decoded != LTV_LINK_DECODE_OK) {
-                ++malformed;
-                ESP_LOGW(TAG, "RX LoRa CRC OK but experimental link frame invalid (code=%d)",
-                         (int)decoded);
-                break;
-            }
-            const ltv_link_track_result_t observed =
-                ltv_link_tracker_observe(&tracker, &packet);
-            if (observed == LTV_LINK_TRACK_UNEXPECTED_PEER) {
-                ++unexpected_peer;
-                ESP_LOGW(TAG, "RX link frame from unexpected sender=%u", (unsigned)packet.sender_id);
-            } else if (observed == LTV_LINK_TRACK_DUPLICATE_OR_OLD) {
-                ESP_LOGW(TAG, "RX duplicate/old peer=%u seq=%" PRIu32,
-                         (unsigned)packet.sender_id, packet.sequence);
-            } else {
-                ESP_LOGI(TAG, "RX valid peer=%u seq=%" PRIu32 " size=%u RSSI_q4=%d SNR_q4=%d",
-                         (unsigned)packet.sender_id, packet.sequence,
-                         (unsigned)event.length, (int)event.rssi_q4,
-                         (int)event.snr_q4);
-            }
+        ltv_radio_event_t transport_event = {0};
+        ltv_link_rx_outcome_t outcome = {0};
+        if (!ra02_rx_translate(event.kind, frame_buffer, event.length,
+                               event.rssi_q4, event.snr_q4, &transport_event) ||
+            !ltv_link_rx_ingest(&link_rx, &transport_event, &outcome)) {
+            ESP_LOGE(TAG, "RX transport bridge rejected radio event");
+            radio_error = true;
             break;
         }
-        case RA02_RX_CRC_ERROR: ++crc_errors; break;
-        case RA02_RX_BAD_LENGTH: ++invalid_lengths; break;
-        case RA02_RX_TIMEOUT: ++radio_timeouts; break;
-        case RA02_RX_NO_EVENT: default: break;
+        switch (outcome.result) {
+        case LTV_RX_ACCEPTED:
+            ESP_LOGI(TAG, "RX valid peer=%u seq=%" PRIu32 " size=%u RSSI_q4=%d SNR_q4=%d",
+                     (unsigned)outcome.packet.sender_id, outcome.packet.sequence,
+                     (unsigned)outcome.length, (int)outcome.rssi_q4,
+                     (int)outcome.snr_q4);
+            break;
+        case LTV_RX_DUPLICATE_OR_OLD:
+            ESP_LOGW(TAG, "RX duplicate/old peer=%u seq=%" PRIu32,
+                     (unsigned)outcome.packet.sender_id, outcome.packet.sequence);
+            break;
+        case LTV_RX_UNEXPECTED_PEER:
+            ESP_LOGW(TAG, "RX link frame from unexpected sender=%u",
+                     (unsigned)outcome.packet.sender_id);
+            break;
+        case LTV_RX_MALFORMED:
+            ESP_LOGW(TAG, "RX LoRa CRC OK but experimental link frame invalid (code=%d)",
+                     (int)outcome.decode_error);
+            break;
+        case LTV_RX_RADIO_ERROR:
+        case LTV_RX_INVALID_EVENT:
+            ESP_LOGE(TAG, "Unexpected RX transport event=%d", (int)outcome.result);
+            radio_error = true;
+            break;
+        case LTV_RX_NONE:
+        case LTV_RX_CRC_ERROR:
+        case LTV_RX_BAD_LENGTH:
+        case LTV_RX_TIMEOUT:
+        default:
+            break;
         }
+        if (radio_error) break;
         if ((tick + 1u) % 50u == 0u) {
             ESP_LOGI(TAG, "RX listening: %u/10 s, valid=%" PRIu32 " CRC_fail=%" PRIu32,
-                     (tick + 1u) / 50u, tracker.accepted, crc_errors);
+                     (tick + 1u) / 50u, link_rx.tracker.accepted, link_rx.crc_errors);
         }
     }
     ret = ra02_radio_stop_receive();
@@ -181,7 +199,7 @@ void app_main(void)
     }
     /* Exercise the FIFO after RX has stopped, still in LoRa standby.
      * This only performs SPI FIFO writes/reads; no RF emission. */
-    if (ret == ESP_OK && dry_run_length != 0u) {
+    if (ret == ESP_OK && !radio_error && dry_run_length != 0u) {
         size_t verified = 0u;
         const esp_err_t stage = ra02_radio_stage_tx_fifo(
             dry_run_frame, dry_run_length, &verified);
@@ -199,8 +217,9 @@ void app_main(void)
              " skipped_estimate=%" PRIu32 " CRC_fail=%" PRIu32
              " bad_length=%" PRIu32 " malformed=%" PRIu32
              " unexpected_peer=%" PRIu32 " timeout=%" PRIu32 " radio_error=%d",
-             tracker.accepted, tracker.duplicate_or_old,
-             tracker.skipped_sequences, crc_errors, invalid_lengths,
-             malformed, unexpected_peer, radio_timeouts, radio_error ? 1 : 0);
+             link_rx.tracker.accepted, link_rx.tracker.duplicate_or_old,
+             link_rx.tracker.skipped_sequences, link_rx.crc_errors,
+             link_rx.bad_lengths, link_rx.malformed, link_rx.unexpected_peer,
+             link_rx.timeouts, radio_error ? 1 : 0);
     ra02_radio_deinit();
 }
