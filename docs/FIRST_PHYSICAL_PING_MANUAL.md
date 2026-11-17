@@ -8,6 +8,11 @@ verified SPI jumper wiring. It is **not** part of the normal TX-locked image.
 The code is prepared and host-tested; this document does **not** claim a real
 packet, TxDone, RxDone, spectrum measurement, or successful physical link.
 
+Bench history is recorded in the [2B.2I run](BENCH_RA02_STAGE2B2I_FIRST_PHYSICAL_PING.md)
+and the [2B.2J SPI diagnostic](BENCH_RA02_STAGE2B2J_SPI_DIAGNOSTIC.md).
+The two one-shot commands remain pending until both nodes are listening and
+the operating conditions for RF have been confirmed.
+
 - A: WROOM-32D, logical ID 1, physical USB path `usb-0:4` (`/dev/ttyUSB1`
   at the prior bench session).
 - B: DevKit V1, logical ID 2, path `usb-0:1` (`/dev/ttyUSB0` previously).
@@ -54,9 +59,10 @@ to compile without any physical TX function.
 3. Wait for **both** logs to state RX listening at 433.920 MHz. The firmware
    does not transmit while booting or while waiting for manual input.
 4. In the **NODE_A** monitor, type `PING` then Enter once. Look for `PHYSICAL
-   TxDone` on A and `PHYSICAL RxDone: VALID peer=1 seq=1` on B.
+   TxDone` on A and `PHYSICAL RxDone: VALID peer=1 seq=1 bytes=15 crc=OK payload=PING`
+   on B.
 5. In **NODE_B**, type `PING` then Enter once. Look for `PHYSICAL TxDone` on
-   B and `PHYSICAL RxDone: VALID peer=2 seq=1` on A.
+   B and `PHYSICAL RxDone: VALID peer=2 seq=1 bytes=15 crc=OK payload=PING` on A.
 6. Save both serial logs. Compare expected peer, sequence, CRC/malformed,
    RSSI/SNR. Clearly distinguish a transmitter TxDone from a valid decoded
    reception: one alone does **not** validate the radio link.

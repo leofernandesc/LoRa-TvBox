@@ -16,17 +16,25 @@
 #include "bench_tx_fsm.h"
 #include "bench_rf_gate.h"
 
-#if !defined(CONFIG_LTV_MANUAL_RF_PING)
+#if defined(CONFIG_LTV_SPI_DIAGNOSTIC) && defined(CONFIG_LTV_MANUAL_RF_PING)
+#error "SPI diagnostics and manual RF cannot coexist"
+#endif
+
+#if !defined(CONFIG_LTV_MANUAL_RF_PING) && !defined(CONFIG_LTV_SPI_DIAGNOSTIC)
 static const char *TAG = "ltv_bench";
 #endif
 
-#if defined(CONFIG_LTV_MANUAL_RF_PING)
+#if defined(CONFIG_LTV_SPI_DIAGNOSTIC)
+void ltv_spi_diagnostic_run(void);
+#elif defined(CONFIG_LTV_MANUAL_RF_PING)
 void ltv_manual_ping_run(void);
 #endif
 
 void app_main(void)
 {
-#if defined(CONFIG_LTV_MANUAL_RF_PING)
+#if defined(CONFIG_LTV_SPI_DIAGNOSTIC)
+    ltv_spi_diagnostic_run();
+#elif defined(CONFIG_LTV_MANUAL_RF_PING)
     /* Independent, explicitly opted-in image: no dry-run loop and no TX at boot. */
     ltv_manual_ping_run();
     return;
@@ -139,11 +147,11 @@ void app_main(void)
     uint8_t frame_buffer[RA02_RX_FRAME_MAX];
     bool radio_error = false;
 
-    /* 10 s receive-only window, polling the IRQ register every 20 ms.
+    /* Receive-only window, polling the IRQ register every 20 ms.
      * No packets are expected until an independently authorized transmitter
      * is present. This is not a substitute for a queued IRQ handler.
      */
-    for (unsigned tick = 0; tick < 500u; ++tick) {
+    for (unsigned tick = 0; tick < CONFIG_LTV_BENCH_RX_SECONDS * 50u; ++tick) {
         vTaskDelay(pdMS_TO_TICKS(20));
         ra02_radio_rx_event_t event = {0};
         ret = ra02_radio_poll_frame(frame_buffer, sizeof(frame_buffer), &event);
@@ -197,8 +205,9 @@ void app_main(void)
         }
         if (radio_error) break;
         if ((tick + 1u) % 50u == 0u) {
-            ESP_LOGI(TAG, "RX listening: %u/10 s, valid=%" PRIu32 " CRC_fail=%" PRIu32,
-                     (tick + 1u) / 50u, link_rx.tracker.accepted, link_rx.crc_errors);
+            ESP_LOGI(TAG, "RX listening: %u/%d s, valid=%" PRIu32 " CRC_fail=%" PRIu32,
+                     (tick + 1u) / 50u, CONFIG_LTV_BENCH_RX_SECONDS,
+                     link_rx.tracker.accepted, link_rx.crc_errors);
         }
     }
     ret = ra02_radio_stop_receive();

@@ -19,10 +19,20 @@ cfg = (build / 'sdkconfig').read_text()
 assert 'CONFIG_IDF_TARGET="esp32"' in cfg
 assert 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"' in cfg
 manual = 'CONFIG_LTV_MANUAL_RF_PING=y' in cfg
+diagnostic = 'CONFIG_LTV_SPI_DIAGNOSTIC=y' in cfg
+if diagnostic:
+    assert not manual
+    assert 'ltv_spi_diagnostic_run' in result.stdout
+    for symbol in ('ltv_manual_ping_run', 'ra02_radio_probe',
+                   'ra02_radio_start_receive', 'ra02_radio_stage_tx_fifo'):
+        assert symbol not in result.stdout
+else:
+    assert 'ltv_spi_diagnostic_run' not in result.stdout
 if manual:
     assert 'ra02_radio_manual_tx_begin' in result.stdout
     assert 'ra02_radio_manual_tx_stop' in result.stdout
 else:
     assert 'ra02_radio_manual_tx_begin' not in result.stdout
     assert 'ra02_radio_manual_tx_stop' not in result.stdout
-print(f'PASS: {build}: esp32/4MB; manual_RF={manual}; no host simulation symbols')
+print(f'PASS: {build}: esp32/4MB; manual_RF={manual}; SPI_diagnostic={diagnostic}; '
+      'no host simulation symbols')

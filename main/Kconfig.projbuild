@@ -49,8 +49,16 @@ menu "LoRa-TvBox: RA-02 bench"
         default 1000000
         range 100000 4000000
 
+    config LTV_SPI_DIAGNOSTIC
+        bool "RA-02 read-only SPI diagnostic"
+        default n
+        help
+            Run the isolated SPI and reset comparison in FSK standby.
+            The diagnostic image has no radio register writes or RF TX.
+
     config LTV_MANUAL_RF_PING
         bool "EXPERIMENTAL: manual one-shot RF PING via UART0"
+        depends on !LTV_SPI_DIAGNOSTIC
         default n
         help
             Explicit opt-in ONLY for the first supervised prototype link test.
@@ -59,5 +67,11 @@ menu "LoRa-TvBox: RA-02 bench"
             single 15-byte frame; startup never transmits automatically.
             Approximate PA_BOOST conducted power is +2 dBm (not EIRP).
             Operation is conditional on a suitable antenna and RF rules.
+
+    config LTV_BENCH_RX_SECONDS
+        int "TX-locked bench RX window (seconds)"
+        depends on !LTV_SPI_DIAGNOSTIC && !LTV_MANUAL_RF_PING
+        range 1 180
+        default 10
 
 endmenu
