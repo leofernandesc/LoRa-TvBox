@@ -1,6 +1,6 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1, 2B.2A e 2B.2B foram compiladas e observadas nos dois nós, sem TX. Em 2B.2A/2B.2B, ambos completaram dez segundos em RX e retornaram a standby, mas nenhum pacote real chegou a exercitar a FIFO. Na 2B.2B, o plano TX foi calculado apenas em memória e não agendou emissões. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório 2B.2B](docs/BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md) e os [logs seriais NODE_A/NODE_B](docs/bench-runs/2026-11-17/). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
+> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1, 2B.2A, 2B.2B, 2B.2C e 2B.2D foram compiladas/observadas nos dois nós sem transmissão RF. Ambos completaram dez segundos em RX, retornaram a standby e verificaram 15 bytes na FIFO TX por SPI; nenhum pacote real chegou a exercitar a FIFO RX. Na 2B.2B/2B.2D, o plano permaneceu offline e a FSM embarcada permaneceu LOCKED. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório 2B.2D](docs/BENCH_RA02_STAGE2B2D_RUN_2026-11-17.md) e os [logs seriais NODE_A/NODE_B](docs/bench-runs/2026-11-17/). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
 > **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
@@ -10,7 +10,7 @@
 
 > **Etapa 2B.2C (validada em 17/11/2026):** ambos os RA-02 verificaram 15 bytes da FIFO TX por SPI em standby, sem RF. [Relatório e logs](docs/BENCH_RA02_STAGE2B2C_RUN_2026-11-17.md).
 
-> **Etapa 2B.2D (aguardando build/placa):** controle de sessão TX com simulação exclusiva no host (TxDone, timeout, intervalo e abortos). O firmware embarcado só pode manter a máquina de estados em LOCKED; **nenhuma transmissão RF é habilitada**. [Especificação](docs/BENCH_RA02_STAGE2B2D_TX_FSM.md).
+> **Etapa 2B.2D validada em 17/11/2026:** FSM simulada passou nos testes host; em ambos os ESP32 o firmware registrou `planned=3 issued=0 completed=0`, fez RX por dez segundos, restaurou standby e verificou o staging da FIFO. A FSM embarcada ficou LOCKED e **nenhuma transmissão RF ocorreu**. [Especificação e relatório](docs/BENCH_RA02_STAGE2B2D_TX_FSM.md) e [logs](docs/bench-runs/2026-11-17/).
 
 ## Documento principal
 
@@ -47,6 +47,7 @@ Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integra
 - [Relatório de validação da Etapa 2B.1 — 17/11/2026](docs/BENCH_RA02_STAGE2B1_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2B.2A — 17/11/2026](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2B.2B — 17/11/2026](docs/BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md).
+- [Relatório de validação da Etapa 2B.2D — 17/11/2026](docs/BENCH_RA02_STAGE2B2D_RUN_2026-11-17.md).
 
 ## Referências
 

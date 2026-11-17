@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Base confirmada:** Etapa 2B.2C, NODE_A e NODE_B com FIFO TX de 15 bytes escrita/verificada por SPI, LoRa standby `0x89`, sem RF.  
-**Situação:** código novo, aguardando compilação ESP-IDF v5.5.6 e leitura dos logs de bancada. **Não existe função para emitir RF.**
+**Situação:** validada em 17/11/2026 nos testes host e nos dois ESP32; consulte o [relatório da execução](BENCH_RA02_STAGE2B2D_RUN_2026-11-17.md) e os [logs seriais](bench-runs/2026-11-17/). **A FSM do firmware permanece LOCKED e não existe função para emitir RF.**
 
 ## Motivação e escopo
 
