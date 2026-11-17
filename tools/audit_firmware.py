@@ -14,6 +14,7 @@ result = subprocess.run([sys.argv[2], '-g', str(build / 'lora_tvbox_ra02_bench.e
                         check=True, capture_output=True, text=True)
 assert 'ltv_bench_tx_fsm_sim_' not in result.stdout
 assert 'ltv_sim_' not in result.stdout
+assert 'ra02_tx_shadow_' not in result.stdout
 cfg = (build / 'sdkconfig').read_text()
 assert 'CONFIG_IDF_TARGET="esp32"' in cfg
 assert 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"' in cfg

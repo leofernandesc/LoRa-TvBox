@@ -16,6 +16,8 @@
 
 > **Etapa 2B.2F (ponte RX em software):** o resultado de `ra02_radio_poll_frame` agora é convertido para eventos do `link_transport`, com interpretação e contadores comuns ao codec/tracker. Testes host cobrem o adaptador e os limites, mas **não houve nesta entrega recepção física, gravação de placas ou transmissão RF**. O backend TX embarcado permanece `UNSUPPORTED` e a FSM `LOCKED`. [Especificação e roteiro de validação](docs/BENCH_RA02_STAGE2B2F_RX_BRIDGE.md).
 
+> **Etapa 2B.2G (sequência TX modelada, sem hardware):** backend de simulação do SX1278 exercita FIFO/IRQ/TxDone/standby e falhas de recuperação, excluído do firmware. **Não é driver de transmissão RF**; TX embarcado permanece indisponível. [Especificação](docs/BENCH_RA02_STAGE2B2G_TX_SHADOW.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

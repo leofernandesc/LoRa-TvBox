@@ -10,6 +10,12 @@ Não existe opção menuconfig para armá-lo. Um buffer de no máximo 43 bytes p
 rádio representa um envio pendente; completar copia os bytes num evento limitado.
 O teste controla perdas/duplicação/CRC; nenhuma aleatoriedade ou RF é usada.
 
+Na 2B.2G, `ra02_tx_shadow.c` acrescenta outro backend **exclusivamente host**
+para modelar estados SX1278 (FIFO, TxDone, mapeamento DIO0, standby, timeout e
+falha de recuperação). Os valores de registradores só existem em variáveis:
+nenhuma escrita SPI/PA ocorre. O arquivo é excluído do ESP-IDF e um `#error`
+proíbe importá-lo na produção. [Contrato e limitações](BENCH_RA02_STAGE2B2G_TX_SHADOW.md).
+
 O controlador host reutiliza bench_tx_plan/frame, bench_tx_fsm e link_tracker.
 Não inicia sessão no init. Begin explícito libera apenas simulação. Step avança
 relógio, prepara um PING e pede SEND somente no estado READY. Eventos DONE

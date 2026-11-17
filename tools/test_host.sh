@@ -90,6 +90,21 @@ fi
   "$ROOT/tests/host/test_ra02_link_rx_bridge.c" -o "$BIN"
 "$BIN"
 
+# Stage 2B.2G: model SX1278 FIFO/IRQ/DIO0/standby sequence entirely in host
+# registers. The source is excluded from both ESP-IDF components.
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -DLTV_BENCH_HOST_TX_SIM_ONLY \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/link_transport/include" \
+  -I "$ROOT/components/ra02_radio/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/components/link_packet/bench_tx_plan.c" \
+  "$ROOT/components/link_packet/bench_tx_fsm.c" \
+  "$ROOT/components/link_transport/host_link.c" \
+  "$ROOT/components/ra02_radio/ra02_tx_shadow.c" \
+  "$ROOT/tests/host/test_ra02_tx_shadow.c" -o "$BIN"
+"$BIN"
+
 # Verify production compilation excludes simulation entrypoints and rejects
 # attempts to combine the host-only opt-in with an ESP-IDF build.
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
@@ -102,5 +117,11 @@ if "${CC:-cc}" -std=c11 -DESP_PLATFORM -DLTV_BENCH_HOST_TX_SIM_ONLY \
   -I "$ROOT/components/link_packet/include" \
   -c "$ROOT/components/link_packet/bench_tx_fsm.c" -o "$BIN" 2>/dev/null; then
   echo 'FAIL: ESP_PLATFORM accepted host simulation opt-in' >&2; exit 1
+fi
+if "${CC:-cc}" -std=c11 -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/link_transport/include" \
+  -I "$ROOT/components/ra02_radio/include" \
+  -c "$ROOT/components/ra02_radio/ra02_tx_shadow.c" -o "$BIN" 2>/dev/null; then
+  echo 'FAIL: TX shadow compiled without the host-only opt-in' >&2; exit 1
 fi
 echo 'PASS: production symbol exclusion and embedded simulation compile guard'
