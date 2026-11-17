@@ -61,3 +61,32 @@ Preparar separadamente a lógica de enlace e o driver, mantendo controle de libe
 - [Anatel — Ato 10.988/2024, art. 2º](https://informacoes.anatel.gov.br/legislacao/atos-de-requisitos-tecnicos-de-gestao-do-espectro/2024/1969-ato-10988)
 - [Ai-Thinker — RA-02 / SX1278](https://docs.ai-thinker.com/en/Ra-02/index.html)
 - [Semtech — SX1276/77/78/79 datasheet](https://cdn.sparkfun.com/assets/7/7/3/2/2/SX1276_Datasheet.pdf)
+
+## Revisão de laboratório — 17/11/2026, todas as liberações pendentes
+
+Fontes oficiais Anatel/Ai-Thinker foram consultadas novamente. O item 4.1.5 do
+Ato 14.448 mantém 10 mW EIRP em 433–435 MHz e limites fora da faixa. Os arts.4 e
+6 do **Anexo** à Resolução 680 tratam certificação e antena. Isso é requisito
+normativo, não aprovação desta montagem. Enquadramento de pesquisa/conduzido deve
+ser documentado pelo responsável/laboratório, sem presumir dispensa.
+
+| Evidência exigida | Responsável/recurso necessário | Situação |
+|---|---|---|
+| Fotos, fabricante/revisão e caminho conector↔PA_BOOST/RFO | Usuário, esquema ou confirmação Ai-Thinker | PENDENTE |
+| Modelo/faixa/ganho antenas e tolerâncias | Usuário, ficha técnica ou laboratório | PENDENTE |
+| Potência conduzida e incerteza na montagem real | Laboratório, medidor RF/analisador calibrado, carga/atenuação | PENDENTE |
+| Perda mínima de cabos/conectores e incerteza | Fichas ou VNA/calibração na frequência | PENDENTE |
+| EIRP superior incluindo tolerâncias e margem | Responsável, relatório de cálculo e medições | PENDENTE |
+| 3,3 V durante picos, corrente e brownout | Fonte limitada, osciloscópio e medição de corrente | PENDENTE |
+| Emissões fora da faixa e harmônicas | Laboratório com analisador, método e incerteza documentados | PENDENTE |
+| Certificação/homologação/enquadramento aplicável | Responsável técnico, registros Anatel | PENDENTE |
+| Conduzido/confinado/irradiado, local e autorização | Laboratório e usuário; proteção dos receptores | PENDENTE |
+| Valores e revisão do futuro driver TX | Engenheiro + revisão humana após evidências | PENDENTE |
+
+A margem mínima de 1 dB do preflight é uma política local de engenharia; não é
+margem normativa nem substitui o orçamento de incertezas real. O resultado READY
+é informativo. Nenhum campo desse cálculo autoriza o backend embarcado.
+
+Próxima execução recomendada: concluir o gate e revisar o futuro driver conforme
+[o roteiro de primeiro PING](FIRST_RF_PING_PROCEDURE.md). Nenhuma medição, flash,
+TxDone físico ou emissão foi realizada na execução autônoma.

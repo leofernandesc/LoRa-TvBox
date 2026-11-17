@@ -58,3 +58,11 @@ Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integra
 - [Documentação oficial ESP-IDF](https://docs.espressif.com/projects/esp-idf/).
 
 **Nota:** escolhas aprovadas nesta documentação foram discutidas para **proposta ao orientador**; não representam testes de campo, conformidade RF verificada ou decisão final de implementação.
+
+## Enlace simulado (sem hardware)
+
+`./tools/test_host.sh` executa testes unitários e integração A→B/B→A com falhas
+determinísticas; `SANITIZE=1 ./tools/test_host.sh` usa ASan/UBSan. Os números
+SIMULATED não são métricas de RF. O backend embarcado recusa TX; a FSM continua
+LOCKED. [Arquitetura](docs/LINK_TRANSPORT.md), [relatório offline](docs/BENCH_OFFLINE_RUN_2026-11-17.md)
+e [roteiro físico futuro](docs/FIRST_RF_PING_PROCEDURE.md).

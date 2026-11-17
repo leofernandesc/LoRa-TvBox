@@ -40,7 +40,7 @@ O staging FIFO em 2B.2C foi validado nos dois RA-02 em 17/11/2026 (15 bytes, rea
 
 ## Etapa 2B.2E — pré-TX baseado em evidência (sem RF)
 
-O [novo verificador de pré-TX](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) exige dados documentados de potência, antena, emissões, fonte e condições regulatórias, além de uma conta conservadora de EIRP com incerteza. O firmware sempre mantém a evidência zerada e **deve registrar `RF PREFLIGHT BLOCKED`**; nenhuma condição do resultado habilita PA ou modo TX. A validação em ESP-IDF e nos dois rádios ainda é pendente. Consulte também o [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md), que permanece aberto.
+O [novo verificador de pré-TX](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) exige dados documentados de potência, antena, emissões, fonte e condições regulatórias, além de uma conta conservadora de EIRP com incerteza. O firmware sempre mantém a evidência zerada e **deve registrar `RF PREFLIGHT BLOCKED`**; nenhuma condição do resultado habilita PA ou modo TX. A validação host e os builds ESP-IDF passaram; hardware desta revisão NÃO TESTADO. Consulte também o [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md), que permanece aberto.
 
 ## Hardware e conexões propostas
 
@@ -119,3 +119,11 @@ Logs esperados: `TX DISABLED` seguido por `RegVersion(0x42)=0x12` em caso de SPI
 - [Ai-Thinker RA-02 / SX1278 — documentação do fabricante](https://docs.ai-thinker.com/en/Ra-02/index.html)
 - [Semtech SX1276/77/78/79 — datasheet (RegVersion em 0x42, reset 0x12)](https://media.digikey.com/pdf/Data%20Sheets/Semtech%20PDFs/SX1276-79_DS_Rev3.PDF)
 - [ESP-IDF 5.5.6 / ESP32 — SPI Master](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32/api-reference/peripherals/spi_master.html)
+
+## Integração offline após 2B.2E
+
+[Transporte host simulado](LINK_TRANSPORT.md) reutiliza codec, plano, FSM e tracker.
+A→B e B→A e falhas determinísticas passaram em software, inclusive ASan/UBSan.
+[Relatório autônomo](BENCH_OFFLINE_RUN_2026-11-17.md). Não houve flash, PA, TX físico
+ou validação de recepção real nesta execução. O [primeiro PING](FIRST_RF_PING_PROCEDURE.md)
+é roteiro futuro condicionado ao gate RF e à presença/autorização do responsável.

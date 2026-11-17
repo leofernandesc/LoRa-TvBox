@@ -43,3 +43,14 @@ Builds finais dos dois perfis e auditorias ELF PASS, mantendo TX bloqueado e
 sem símbolos host. Hardware desta revisão NÃO TESTADO; sem flash ou acesso serial.
 Workflow host.yml executa suíte normal e sanitizada no GitHub sem hardware.
 Ver detalhes e limites em LINK_TRANSPORT.md.
+
+## Marco 4 — preparação física
+
+Plano futuro de driver, recuperação e primeiro PING em FIRST_RF_PING_PROCEDURE.md;
+checklist de evidências/instrumentos no gate RF. Fontes Anatel, Ai-Thinker e
+datasheet Semtech Rev.7 consultados em 17/11/2026. O download oficial Semtech
+Salesforce não forneceu PDF nesta sessão; leu-se a cópia do documento do
+fabricante distribuída pela SparkFun. Nenhum requisito foi marcado como cumprido
+sem evidência. Caminho PA da revisão física, ganho de antena, potência conduzida,
+perdas, incerteza, alimentação sob TX, emissões e enquadramento seguem pendentes.
+Nenhum comando PA/TX foi implementado. Não houve flash nem acesso ao hardware.
