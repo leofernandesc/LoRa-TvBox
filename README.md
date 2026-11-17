@@ -12,6 +12,8 @@
 
 > **Etapa 2B.2D validada em 17/11/2026:** FSM simulada passou nos testes host; em ambos os ESP32 o firmware registrou `planned=3 issued=0 completed=0`, fez RX por dez segundos, restaurou standby e verificou o staging da FIFO. A FSM embarcada ficou LOCKED e **nenhuma transmissão RF ocorreu**. [Especificação e relatório](docs/BENCH_RA02_STAGE2B2D_TX_FSM.md) e [logs](docs/bench-runs/2026-11-17/).
 
+> **Etapa 2B.2E (código para validação):** verificador conservador de pré-TX: exige documentação RF e calcula margem de EIRP, mas **não autoriza nem inicia transmissão**. Sem evidências, o firmware reporta `RF PREFLIGHT BLOCKED`. [Especificação](docs/BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

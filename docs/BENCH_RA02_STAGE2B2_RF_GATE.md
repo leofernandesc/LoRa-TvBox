@@ -1,6 +1,6 @@
 # LoRa-TvBox — Etapa 2B.2: revisão RF e preparação do primeiro enlace
 
-**Estado em 17/11/2026:** pré-TX; **nenhuma transmissão autorizada por este documento**. Branch `feature/ra02-esp32-bench`. Base: `b960c877` (ambos os RA-02 validados em RX contínuo, sem TX).
+**Estado em 17/11/2026:** pré-TX; **nenhuma transmissão autorizada por este documento**. O [verificador 2B.2E](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) apenas calcula uma triagem de evidências e EIRP; não substitui a avaliação do responsável nem habilita transmissão. Branch `feature/ra02-esp32-bench`. Base: `b960c877` (ambos os RA-02 validados em RX contínuo, sem TX).
 
 ## 1. Hardware e evidência disponível
 

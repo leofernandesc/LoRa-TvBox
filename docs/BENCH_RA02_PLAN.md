@@ -38,6 +38,10 @@ A próxima entrega de firmware implementa uma escrita de 15 bytes na área reser
 
 O staging FIFO em 2B.2C foi validado nos dois RA-02 em 17/11/2026 (15 bytes, readback PASS, standby 0x89). O [controlador TX](BENCH_RA02_STAGE2B2D_TX_FSM.md) implementa uma FSM de sessão (TxDone simulado, timeout, gaps e aborto) independente do hardware. Em 17/11/2026, sete grupos host passaram; ambos os perfis ESP-IDF foram compilados e gravados. Os dois logs confirmaram `planned=3 issued=0 completed=0`, RX por dez segundos, retorno a standby e FIFO de 15 bytes lida de volta. **A simulação só é armável nos testes nativos**; no firmware a FSM fica LOCKED, sem código de armamento ou transmissão. Nenhum pacote real foi recebido e não houve TX ou teste de enlace. Consulte o [relatório](BENCH_RA02_STAGE2B2D_RUN_2026-11-17.md) e os [logs NODE_A/NODE_B](bench-runs/2026-11-17/). A [revisão RF](BENCH_RA02_STAGE2B2_RF_GATE.md) continua aberta.
 
+## Etapa 2B.2E — pré-TX baseado em evidência (sem RF)
+
+O [novo verificador de pré-TX](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) exige dados documentados de potência, antena, emissões, fonte e condições regulatórias, além de uma conta conservadora de EIRP com incerteza. O firmware sempre mantém a evidência zerada e **deve registrar `RF PREFLIGHT BLOCKED`**; nenhuma condição do resultado habilita PA ou modo TX. A validação em ESP-IDF e nos dois rádios ainda é pendente. Consulte também o [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md), que permanece aberto.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |

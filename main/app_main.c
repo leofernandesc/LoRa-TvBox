@@ -12,6 +12,7 @@
 #include "link_packet.h"
 #include "bench_tx_plan.h"
 #include "bench_tx_fsm.h"
+#include "bench_rf_gate.h"
 
 static const char *TAG = "ltv_bench";
 
@@ -24,7 +25,7 @@ void app_main(void)
     const char *role = "NODE_A";
     const uint16_t peer_id = 2u;
 #endif
-    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2D (locked TX controller, RF off)");
+    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2E (RF preflight gate, TX locked)");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d, expected_peer=%u",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID, (unsigned)peer_id);
     ESP_LOGW(TAG, "RF TX DISABLED: TX FIFO staging only; no PA or TX mode");
@@ -58,6 +59,21 @@ void app_main(void)
     } else {
         ESP_LOGE(TAG, "TX FSM preparation rejected, RF remains disabled");
     }
+    /* Evidence is intentionally zero-initialized: no measured RF data or
+     * operational authorization has been provided to this firmware.
+     * Even an eventual READY_FOR_HUMAN_REVIEW cannot arm radio transmission.
+     */
+    const ltv_bench_rf_evidence_t rf_evidence = {0};
+    int32_t upper_eirp_tenth_dbm = 0;
+    const ltv_bench_rf_gate_result_t rf_preflight =
+        ltv_bench_rf_gate_evaluate(&rf_evidence, &upper_eirp_tenth_dbm);
+    if (rf_preflight != LTV_RF_GATE_BLOCKED_EVIDENCE) {
+        ESP_LOGE(TAG, "RF preflight unexpected status=%d; TX remains disabled",
+                 (int)rf_preflight);
+        return;
+    }
+    ESP_LOGW(TAG, "RF PREFLIGHT BLOCKED: missing measured/documented evidence; TX DISABLED");
+
     ESP_LOGI(TAG, "Radio SX1278/RA-02: SCK=%d MISO=%d MOSI=%d NSS=%d RESET=%d DIO0=%d SPI=%d Hz",
              CONFIG_LTV_RA02_SCK_GPIO, CONFIG_LTV_RA02_MISO_GPIO,
              CONFIG_LTV_RA02_MOSI_GPIO, CONFIG_LTV_RA02_NSS_GPIO,
