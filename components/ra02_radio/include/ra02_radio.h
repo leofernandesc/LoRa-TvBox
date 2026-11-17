@@ -23,6 +23,14 @@ esp_err_t ra02_radio_enter_lora_standby(uint8_t *op_mode);
 /* Read-only snapshot in LoRa standby; DIO0 is sampled (no ISR yet). */
 esp_err_t ra02_radio_read_status(ra02_radio_status_t *status);
 
+/* RX-only modem configuration: 433.920 MHz, BW125, SF7, CR4/5,
+ * explicit header, CRC, 8-symbol preamble, public sync word.
+ * No TX/PA/FIFO transmit APIs exist in this module.
+ */
+esp_err_t ra02_radio_prepare_receive(uint32_t *center_hz);
+esp_err_t ra02_radio_start_receive(void);
+esp_err_t ra02_radio_stop_receive(void);
+
 /* Release SPI resources. LoRa standby is not a TX mode. */
 void ra02_radio_deinit(void);
 

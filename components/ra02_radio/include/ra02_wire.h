@@ -17,6 +17,7 @@
 #define RA02_SX127X_FSK_SLEEP   (0x08u)
 #define RA02_SX127X_LORA_SLEEP  (0x88u)
 #define RA02_SX127X_LORA_STDBY  (0x89u)
+#define RA02_SX127X_LORA_RXCONT (0x8du)
 
 void ra02_wire_make_read(uint8_t reg, uint8_t frame[2]);
 void ra02_wire_make_write(uint8_t reg, uint8_t value, uint8_t frame[2]);

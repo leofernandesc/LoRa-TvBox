@@ -28,7 +28,8 @@ bool ra02_wire_is_safe_mode_write(uint8_t reg, uint8_t value)
     return (reg == RA02_SX127X_REG_OP_MODE) &&
            (value == RA02_SX127X_FSK_SLEEP ||
             value == RA02_SX127X_LORA_SLEEP ||
-            value == RA02_SX127X_LORA_STDBY);
+            value == RA02_SX127X_LORA_STDBY ||
+            value == RA02_SX127X_LORA_RXCONT);
 }
 
 bool ra02_wire_matches_mode(uint8_t observed, uint8_t intended)

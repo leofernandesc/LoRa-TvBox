@@ -11,12 +11,15 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "ra02_wire.h"
+#include "ra02_rx_profile.h"
 
 static const char *TAG = "ra02_radio";
 static spi_device_handle_t s_device;
 static bool s_bus_initialized;
 static bool s_probe_ok;
 static bool s_lora_standby;
+static bool s_rx_configured;
+static bool s_rx_active;
 
 
 static esp_err_t ra02_read_reg(uint8_t reg, uint8_t *value)
@@ -62,6 +65,14 @@ static esp_err_t ra02_write_checked_mode(uint8_t mode)
 
 void ra02_radio_deinit(void)
 {
+    if (s_rx_active && s_device != NULL) {
+        esp_err_t r = ra02_write_checked_mode(RA02_SX127X_LORA_STDBY);
+        if (r != ESP_OK) {
+            ESP_LOGW(TAG, "Could not leave RX before SPI cleanup: %s", esp_err_to_name(r));
+        }
+    }
+    s_rx_active = false;
+    s_rx_configured = false;
     s_lora_standby = false;
     s_probe_ok = false;
     if (s_device != NULL) {
@@ -89,6 +100,8 @@ esp_err_t ra02_radio_probe(uint8_t *version)
     *version = 0;
     s_probe_ok = false;
     s_lora_standby = false;
+    s_rx_configured = false;
+    s_rx_active = false;
     if (s_device != NULL || s_bus_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -254,7 +267,9 @@ esp_err_t ra02_radio_read_status(ra02_radio_status_t *status)
     }
     ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &status->op_mode);
     if (ret != ESP_OK) return ret;
-    if (!ra02_wire_matches_mode(status->op_mode, RA02_SX127X_LORA_STDBY)) {
+    const uint8_t expected_mode = s_rx_active ?
+        RA02_SX127X_LORA_RXCONT : RA02_SX127X_LORA_STDBY;
+    if (!ra02_wire_matches_mode(status->op_mode, expected_mode)) {
         return ESP_ERR_INVALID_RESPONSE;
     }
     ret = ra02_read_reg(RA02_SX127X_REG_IRQ_FLAGS, &status->irq_flags);
@@ -263,4 +278,109 @@ esp_err_t ra02_radio_read_status(ra02_radio_status_t *status)
     if (ret != ESP_OK) return ret;
     status->dio0_level = gpio_get_level(CONFIG_LTV_RA02_DIO0_GPIO);
     return ESP_OK;
+}
+
+/* RX-only programming, with an explicit, finite register whitelist. */
+static esp_err_t ra02_write_rx_reg(uint8_t reg, uint8_t value)
+{
+    if (s_device == NULL || !s_lora_standby || s_rx_active) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!ra02_rx_profile_register_allowed(reg)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint8_t tx[2] = {0};
+    ra02_wire_make_write(reg, value, tx);
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+    if (ret != ESP_OK) return ret;
+
+    uint8_t observed = 0;
+    ret = ra02_read_reg(reg, &observed);
+    if (ret != ESP_OK) return ret;
+    if (observed != value) {
+        ESP_LOGE(TAG, "RX register 0x%02x: wrote 0x%02x, read 0x%02x",
+                 reg, value, observed);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_prepare_receive(uint32_t *center_hz)
+{
+    if (center_hz == NULL) return ESP_ERR_INVALID_ARG;
+    *center_hz = 0;
+    if (!s_probe_ok || !s_lora_standby || s_device == NULL ||
+        s_rx_active || s_rx_configured) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    ra02_rx_profile_t profile = {0};
+    if (!ra02_rx_profile_make(RA02_BENCH_CENTER_HZ, &profile)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    static const uint8_t registers[] = {
+        0x06u, 0x07u, 0x08u, /* 433.92 MHz nominal FRF */
+        0x0fu,             /* RX FIFO base = 0 */
+        0x1du, 0x1eu, 0x26u,
+        0x20u, 0x21u,
+        0x23u,             /* max received payload */
+        0x39u,             /* public syncword */
+        0x40u              /* DIO0 = RxDone */
+    };
+    const uint8_t values[] = {
+        profile.frf[0], profile.frf[1], profile.frf[2],
+        0x00u,
+        profile.modem_config_1, profile.modem_config_2, profile.modem_config_3,
+        profile.preamble_msb, profile.preamble_lsb,
+        profile.max_payload,
+        profile.sync_word,
+        0x00u
+    };
+    for (size_t i = 0; i < sizeof(registers); ++i) {
+        esp_err_t ret = ra02_write_rx_reg(registers[i], values[i]);
+        if (ret != ESP_OK) return ret;
+    }
+
+    s_rx_configured = true;
+    *center_hz = profile.center_hz;
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_start_receive(void)
+{
+    if (!s_rx_configured || !s_lora_standby || s_device == NULL ||
+        s_rx_active) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    /* Clear stale LoRa IRQs; W1C register is intentionally separate from
+     * the normal config-write whitelist. RX is started only after setup. */
+    uint8_t tx[2] = {0};
+    ra02_wire_make_write(RA02_SX127X_REG_IRQ_FLAGS, 0xffu, tx);
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+    if (ret != ESP_OK) return ret;
+
+    ret = ra02_write_checked_mode(RA02_SX127X_LORA_RXCONT);
+    if (ret == ESP_OK) {
+        s_rx_active = true;
+    }
+    return ret;
+}
+
+esp_err_t ra02_radio_stop_receive(void)
+{
+    if (!s_rx_active || !s_lora_standby || s_device == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t ret = ra02_write_checked_mode(RA02_SX127X_LORA_STDBY);
+    if (ret == ESP_OK) {
+        s_rx_active = false;
+    }
+    return ret;
 }

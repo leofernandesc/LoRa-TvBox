@@ -10,6 +10,12 @@ Implementados, compilados e validados nos dois nós: entrada controlada em modo 
 
 As **antenas padrão fornecidas com os RA-02** serão a referência inicial, conforme confirmação do responsável. A procedência não substitui a verificação da frequência nominal/conectores nem a revisão regulatória anterior a TX. As outras duas antenas permanecem sem modelo confirmado.
 
+## Etapa 2B.1 — perfil de recepção LoRa (aguardando validação física)
+
+A Etapa 2A foi validada em ambas as placas com `RegVersion=0x12` e `RegOpMode=0x89`. A nova [entrega 2B.1](BENCH_RA02_STAGE2B1_RX.md) configura somente o receptor em 433,920 MHz, BW 125 kHz, SF7, CR4/5 e CRC, faz leituras de status e retorna a standby. **Não há API TX nem escrita de potência de transmissão.** O build ESP-IDF e a gravação da etapa 2B.1 ainda precisam ser executados no Ubuntu via Codex.
+
+As duas antenas originais que vieram com os módulos RA-02 serão usadas nos testes, conforme confirmação do responsável. Ganho nominal e potência EIRP do conjunto ainda não foram medidos; a transmissão requer revisão das condições do Ato 14.448/2017 da Anatel, incluindo o limite de 10 mW EIRP para 433–435 MHz.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |
@@ -32,7 +38,7 @@ As **antenas padrão fornecidas com os RA-02** serão a referência inicial, con
 | Etapa | Implementação | Critério de aceite |
 |---|---|---|
 | 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM: `0x00` inicialmente e `0x12` no reteste após identificar jumper queimado |
-| 2 — Comunicação física | Perfil RF legal e compatível, inicialização LoRa, TX/RX com CRC e métricas | A ↔ B com payload conhecido, RSSI/SNR, testes de perda |
+| 2 — Comunicação física | 2B.1 receptor LoRa sem TX; 2B.2 enlace TX/RX após revisão RF | Validar modo RX em ambos; depois pacotes A ↔ B, RSSI/SNR e perdas |
 | 3 — Descoberta | Beacons, papel e identificação, sessão única, backoff | Encontrar vizinho e alternar turnos |
 | 4 — DTN | Modelo de registros, ordenação recente→antigo, buffer e mock de datalogger | Duplicatas, snapshots e interrupções testados |
 | 5 — Gateway | Confirmação somente após persistência e autenticação; integração TV Box a seguir | Nenhuma exclusão indevida, retomada após falhas |
