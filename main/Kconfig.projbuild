@@ -1,0 +1,57 @@
+menu "LoRa-TvBox: RA-02 bench (no RF transmissions)"
+
+    choice LTV_ROLE
+        prompt "Bench node role"
+        default LTV_ROLE_NODE_A
+        help
+            Role is used only to label logs in this first milestone.
+        config LTV_ROLE_NODE_A
+            bool "Node A"
+        config LTV_ROLE_NODE_B
+            bool "Node B"
+    endchoice
+
+    config LTV_NODE_ID
+        int "Logical node ID (must be unique per physical board)"
+        default 1
+        range 1 65535
+        help
+            Set different IDs for the two boards (example: 1 and 2).
+            Does not authenticate a node or persist a sequence counter yet.
+
+    config LTV_RA02_SCK_GPIO
+        int "RA-02 SPI SCK GPIO"
+        default 18
+        range 0 33
+
+    config LTV_RA02_MISO_GPIO
+        int "RA-02 SPI MISO GPIO"
+        default 19
+        range 0 39
+
+    config LTV_RA02_MOSI_GPIO
+        int "RA-02 SPI MOSI GPIO"
+        default 23
+        range 0 33
+
+    config LTV_RA02_NSS_GPIO
+        int "RA-02 SPI NSS GPIO"
+        default 27
+        range 0 33
+
+    config LTV_RA02_RESET_GPIO
+        int "RA-02 RESET GPIO"
+        default 14
+        range 0 33
+
+    config LTV_RA02_DIO0_GPIO
+        int "RA-02 DIO0 GPIO (input; reserved for later RX)"
+        default 26
+        range 0 39
+
+    config LTV_RA02_SPI_CLOCK_HZ
+        int "RA-02 SPI clock in Hz (diagnostic only)"
+        default 1000000
+        range 100000 4000000
+
+endmenu
