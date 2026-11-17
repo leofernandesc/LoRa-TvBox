@@ -1,17 +1,18 @@
 # First physical LoRa PING: controlled prototype image
 
-## Scope and current evidence
+## Scope and execution status
 
 This is an explicitly opt-in **physical TX/RX test image** for the two external
 Ai-Thinker RA-02 (SX1278) radios, connected to ESP32 boards over previously
 verified SPI jumper wiring. It is **not** part of the normal TX-locked image.
-The code is prepared and host-tested; this document does **not** claim a real
-packet, TxDone, RxDone, spectrum measurement, or successful physical link.
+A one-shot bidirectional physical test was completed on 17/11/2026: each node
+reported TxDone and the other decoded a CRC-valid PING with expected sender
+and sequence. See the [2B.2K report and evidence](BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md).
 
-Bench history is recorded in the [2B.2I run](BENCH_RA02_STAGE2B2I_FIRST_PHYSICAL_PING.md)
-and the [2B.2J SPI diagnostic](BENCH_RA02_STAGE2B2J_SPI_DIAGNOSTIC.md).
-The two one-shot commands remain pending until both nodes are listening and
-the operating conditions for RF have been confirmed.
+Earlier bench history is recorded in the [2B.2I run](BENCH_RA02_STAGE2B2I_FIRST_PHYSICAL_PING.md)
+and the [2B.2J SPI diagnostic](BENCH_RA02_STAGE2B2J_SPI_DIAGNOSTIC.md). The
+steps below remain a repeat procedure; this run followed the operator's
+confirmation of university authorization for the brief test.
 
 - A: WROOM-32D, logical ID 1, physical USB path `usb-0:4` (`/dev/ttyUSB1`
   at the prior bench session).
@@ -47,8 +48,7 @@ to compile without any physical TX function.
 
 1. Check the two intended **physical USB paths** with
    `ls -l /dev/serial/by-path/` before flashing. Antennas remain attached.
-   Confirm the short low-power radio experiment is appropriate for the
-   test environment and applicable RF rules.
+   For any repeat, confirm the operating conditions at the test site.
 2. Flash and open one monitor per node, using the matching *manual* build:
 
    ```bash
@@ -83,10 +83,11 @@ state**; do not run bulk transmissions or raise output power automatically.
 ## RF note for prototype use
 
 The exact stock antenna's frequency response/gain and the RA-02 board's RF
-path have not been measured. Regulatory limits apply even to prototypes.
-For Brazilian 433–435 MHz devices, check the current Anatel provisions and
-antenna EIRP conditions before an over-the-air test. Keep this first test
-brief, attended and at the lowest PA_BOOST setting coded above.
+path have not been measured. The operator reported university authorization
+for the completed brief test; this report does not present that statement as
+an EIRP measurement, product certification, or independent regulatory
+assessment. For a repeated or expanded test, confirm the conditions that
+apply at the site. This test used the lowest PA_BOOST setting coded above.
 
 References:
 - [Ai-Thinker Ra-02 V1.1 specification](https://aithinker-static.oss-cn-shenzhen.aliyuncs.com/docs/Public%20Document%20Center/LoRa/lora/Specification/Ra-02_V1.1%20Specification-20171219.pdf)

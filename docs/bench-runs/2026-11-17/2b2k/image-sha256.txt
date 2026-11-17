@@ -1,0 +1,2 @@
+85aceb68f658f3f9da2c5ba737a922d135df6ee026b46c79211fda6612af39ad  build/manual-node-a/lora_tvbox_ra02_bench.bin
+59f1c42fa69d8571053dbc7994d0adf6dc1cffeb7363400be37120b4ca789973  build/manual-node-b/lora_tvbox_ra02_bench.bin

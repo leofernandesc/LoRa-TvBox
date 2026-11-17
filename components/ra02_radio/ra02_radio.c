@@ -627,10 +627,25 @@ static esp_err_t ra02_manual_reg_write(uint8_t reg, uint8_t value)
     tr.tx_buffer = tx;
     esp_err_t ret = spi_device_polling_transmit(s_device, &tr);
     if (ret != ESP_OK) return ret;
+    if (reg == RA02_SX127X_REG_OP_MODE) {
+        /* RegOpMode is a mode request; an immediate NODE_A read after the TX
+         * request observed the previous standby value (0x89).
+         * Match the existing 10 ms settle interval used by checked safe-mode
+         * transitions before verifying this one manual TX mode request. */
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     uint8_t check = 0u;
     ret = ra02_read_reg(reg, &check);
     if (ret != ESP_OK) return ret;
-    return check == value ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    const bool matches = reg == RA02_SX127X_REG_OP_MODE ?
+                         ra02_wire_matches_mode(check, value) : check == value;
+    if (!matches) {
+        ESP_LOGE(TAG,
+                 "Manual register readback mismatch: reg=0x%02x requested=0x%02x read=0x%02x",
+                 reg, value, check);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
 }
 
 esp_err_t ra02_radio_manual_tx_begin(void)

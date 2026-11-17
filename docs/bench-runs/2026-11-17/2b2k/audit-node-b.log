@@ -1,0 +1,1 @@
+PASS: build/manual-node-b: esp32/4MB; manual_RF=True; SPI_diagnostic=False; no host simulation symbols

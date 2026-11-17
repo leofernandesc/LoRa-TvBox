@@ -43,6 +43,8 @@ int main(void)
     assert(ra02_wire_matches_mode(0x89u, RA02_SX127X_LORA_STDBY));
     assert(ra02_wire_matches_mode(0x8du, RA02_SX127X_LORA_RXCONT));
     assert(ra02_wire_matches_mode(0x88u, RA02_SX127X_LORA_SLEEP));
+    assert(ra02_wire_matches_mode(0xabu, 0x8bu)); /* reserved bits 5:4 */
+    assert(ra02_wire_matches_mode(0xbbu, 0x8bu)); /* reserved bits 5:4 */
     assert(!ra02_wire_matches_mode(0x8bu, RA02_SX127X_LORA_STDBY));
     assert(!ra02_wire_matches_mode(0x09u, RA02_SX127X_LORA_STDBY));
     assert(!ra02_wire_matches_mode(0xc9u, RA02_SX127X_LORA_STDBY));

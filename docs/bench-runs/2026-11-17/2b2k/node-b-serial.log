@@ -1,0 +1,80 @@
+--- esp-idf-monitor 1.10.0 on /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0 115200
+--- Quit: Ctrl+] | Menu: Ctrl+T | Help: Ctrl+T followed by Ctrl+H
+Executing action: monitor
+Running idf_monitor in directory $HOME/LoRa-TvBox
+Executing "$HOME/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python $HOME/.espressif/v5.5.6/esp-idf/tools/idf_monitor.py -p /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0 -b 115200 --toolchain-prefix xtensa-esp32-elf- --target esp32 --revision 0 $HOME/LoRa-TvBox/build/manual-node-b/lora_tvbox_ra02_bench.elf $HOME/LoRa-TvBox/build/manual-node-b/bootloader/bootloader.elf --timestamps --disable-auto-color -m '$HOME/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python' '$HOME/.espressif/v5.5.6/esp-idf/tools/idf.py' '-B' 'build/manual-node-b' '-D' 'SDKCONFIG=$HOME/LoRa-TvBox/build/manual-node-b/sdkconfig' '-D' 'SDKCONFIG_DEFAULTS=$HOME/LoRa-TvBox/sdkconfig.bench-node-b-manual.defaults' '-p' '/dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0'"...
+2026-11-17 18:38:35 ets Jul 29 2019 12:21:46
+2026-11-17 18:38:35
+2026-11-17 18:38:35 rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+2026-11-17 18:38:35 configsip: 0, SPIWP:0xee
+2026-11-17 18:38:35 clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+2026-11-17 18:38:35 mode:DIO, clock div:2
+2026-11-17 18:38:35 load:0x3fff0030,len:6180
+2026-11-17 18:38:35 load:0x40078000,len:15852
+2026-11-17 18:38:35 load:0x40080400,len:3876
+2026-11-17 18:38:35 --- 0x40080400: _invalid_pc_placeholder at $HOME/.espressif/v5.5.6/esp-idf/components/xtensa/xtensa_vectors.S:2259
+2026-11-17 18:38:35 entry 0x4008063c
+2026-11-17 18:38:35 --- 0x4008063c: call_start_cpu0 at $HOME/.espressif/v5.5.6/esp-idf/components/bootloader/subproject/main/bootloader_start.c:27
+2026-11-17 18:38:35 I (27) boot: ESP-IDF v5.5.6 2nd stage bootloader
+2026-11-17 18:38:35 I (27) boot: compile time Nov 17 2026 18:34:59
+2026-11-17 18:38:35 I (28) boot: chip revision: v3.1
+2026-11-17 18:38:35 I (29) boot.esp32: SPI Speed      : 40MHz
+2026-11-17 18:38:35 I (32) boot.esp32: SPI Mode       : DIO
+2026-11-17 18:38:35 I (36) boot.esp32: SPI Flash Size : 4MB
+2026-11-17 18:38:35 I (39) boot: Partition Table:
+2026-11-17 18:38:35 I (42) boot: ## Label            Usage          Type ST Offset   Length
+2026-11-17 18:38:35 I (48) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+2026-11-17 18:38:35 I (55) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+2026-11-17 18:38:35 I (61) boot:  2 factory          factory app      00 00 00010000 00100000
+2026-11-17 18:38:35 I (68) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0c51ch ( 50460) map
+2026-11-17 18:38:35 I (93) esp_image: segment 1: paddr=0001c544 vaddr=3ffb0000 size=02c10h ( 11280) load
+2026-11-17 18:38:35 I (97) esp_image: segment 2: paddr=0001f15c vaddr=40080000 size=00ebch (  3772) load
+2026-11-17 18:38:35 I (99) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=15fa4h ( 90020) map
+2026-11-17 18:38:35 I (135) esp_image: segment 4: paddr=00035fcc vaddr=40080ebc size=0f550h ( 62800) load
+2026-11-17 18:38:35 I (160) esp_image: segment 5: paddr=00045524 vaddr=50000000 size=00020h (    32) load
+2026-11-17 18:38:35 I (168) boot: Loaded app from partition at offset 0x10000
+2026-11-17 18:38:35 I (175) cpu_start: Multicore app
+2026-11-17 18:38:35 I (184) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+2026-11-17 18:38:35 I (184) cpu_start: Pro cpu start user code
+2026-11-17 18:38:35 I (184) cpu_start: cpu freq: 160000000 Hz
+2026-11-17 18:38:35 I (186) app_init: Application information:
+2026-11-17 18:38:35 I (190) app_init: Project name:     lora_tvbox_ra02_bench
+2026-11-17 18:38:35 I (195) app_init: App version:      afff2b6
+2026-11-17 18:38:35 I (199) app_init: Compile time:     Nov 17 2026 18:34:39
+2026-11-17 18:38:35 I (204) app_init: ELF file SHA256:  e45ca7e33...
+2026-11-17 18:38:35 I (208) app_init: ESP-IDF:          v5.5.6
+2026-11-17 18:38:35 I (212) efuse_init: Min chip rev:     v0.0
+2026-11-17 18:38:35 I (216) efuse_init: Max chip rev:     v3.99
+2026-11-17 18:38:35 I (220) efuse_init: Chip rev:         v3.1
+2026-11-17 18:38:35 I (224) heap_init: Initializing. RAM available for dynamic allocation:
+2026-11-17 18:38:35 I (230) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+2026-11-17 18:38:35 I (235) heap_init: At 3FFB3518 len 0002CAE8 (178 KiB): DRAM
+2026-11-17 18:38:35 I (240) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+2026-11-17 18:38:35 I (245) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+2026-11-17 18:38:35 I (251) heap_init: At 4009040C len 0000FBF4 (62 KiB): IRAM
+2026-11-17 18:38:35 I (258) spi_flash: detected chip: generic
+2026-11-17 18:38:35 I (260) spi_flash: flash io: dio
+2026-11-17 18:38:35 I (264) main_task: Started on CPU0
+2026-11-17 18:38:35 I (264) main_task: Calling app_main()
+2026-11-17 18:38:35 W (264) ltv_manual_ping: MANUAL RF TEST IMAGE: NODE_B id=2 expected_peer=1
+2026-11-17 18:38:35 W (274) ltv_manual_ping: NO TX AT BOOT; only exact UART0 PING + Enter; at most one TX per boot
+2026-11-17 18:38:35 W (284) ltv_manual_ping: PA_BOOST nominal +2 dBm conducted, NOT measured EIRP/compliance
+2026-11-17 18:38:35 I (364) ltv_manual_ping: Listening at 433.920 MHz (RX continuous). Type PING + Enter when ready.
+2026-11-17 18:38:36 I (384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:38:46 I (10384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:38:56 I (20384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:06 I (30384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:16 I (40384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:26 I (50384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:36 I (60384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:46 I (70384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:39:56 I (80384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:40:06 I (90384) ltv_manual_ping: RX alive: accepted=0 CRC=0 malformed=0 attempted_tx=0
+2026-11-17 18:40:09 W (94024) ltv_manual_ping: Manual command accepted; issuing single RF frame
+2026-11-17 18:40:09 I (94034) ltv_manual_ping: TX FIFO verified: 15 bytes; attempting ONE manual PING
+2026-11-17 18:40:09 E (94034) ra02_radio: Manual TX start failed, restoring standby
+2026-11-17 18:40:09 E (94044) ltv_manual_ping: Manual RF attempt failed: ESP_ERR_INVALID_RESPONSE; no retry
+2026-11-17 18:40:09 I (94044) ltv_manual_ping: Final RX: accepted=0 CRC=0 malformed=0 unexpected_peer=0
+2026-11-17 18:40:09 E (94044) ltv_manual_ping: Manual test ended with ESP_ERR_INVALID_RESPONSE
+2026-11-17 18:40:09 I (94054) ltv_manual_ping: RF test ended; standby, SPI released
+2026-11-17 18:40:09 I (94064) main_task: Returned from app_main()

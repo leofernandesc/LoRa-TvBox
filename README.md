@@ -1,6 +1,6 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1, 2B.2A, 2B.2B, 2B.2C e 2B.2D foram compiladas/observadas nos dois nós sem transmissão RF. Ambos completaram dez segundos em RX, retornaram a standby e verificaram 15 bytes na FIFO TX por SPI; nenhum pacote real chegou a exercitar a FIFO RX. Na 2B.2B/2B.2D, o plano permaneceu offline e a FSM embarcada permaneceu LOCKED. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório 2B.2D](docs/BENCH_RA02_STAGE2B2D_RUN_2026-11-17.md) e os [logs seriais NODE_A/NODE_B](docs/bench-runs/2026-11-17/). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
+> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). Na Etapa 2B.2K foi concluído o primeiro enlace LoRa físico bidirecional: NODE_A→NODE_B e NODE_B→NODE_A receberam um PING de 15 bytes, CRC válido e peer/sequence corretos. Isso valida os dois sentidos nesta configuração curta de bancada; não é medição de EIRP, homologação nem caracterização de alcance. O histórico das etapas anteriores segue nos [relatórios](docs/) e [logs seriais](docs/bench-runs/2026-11-17/). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
 > **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
@@ -22,7 +22,7 @@
 
 > **CI das 2B.2F–H:** testes host (13 grupos, incluindo sanitizadores) e builds ESP-IDF v5.5.6 NODE_A/NODE_B com auditoria ELF **PASS**. Não houve gravação, boot em placa ou pacote real nesta revisão. [Relatório e links das execuções](docs/BENCH_RA02_STAGE2B2_FGH_CI_RUN_2026-11-17.md).
 
-> **Próximo protótipo — PING físico manual (preparado, ainda não ensaiado):** duas imagens ESP-IDF independentes, compiladas somente com `CONFIG_LTV_MANUAL_RF_PING=y`, permitem **um único TX por boot, solicitado digitando `PING` no monitor serial**. A imagem normal continua com TX bloqueado. TX físico, RxDone real e enlace bidirecional **ainda não foram observados**. [Compilação, passos A→B/B→A e critérios de PASS](docs/FIRST_PHYSICAL_PING_MANUAL.md).
+> **Etapa 2B.2K (17/11/2026):** primeiro enlace físico bidirecional concluído. NODE_A e NODE_B transmitiram um quadro manual cada; os pares registraram `TxDone` e recepção física válida com CRC, sequência, peer, payload e métricas RSSI/SNR do driver. As imagens normais continuam com TX bloqueado; a imagem manual permite uma única tentativa explícita por boot. [Relatório, procedimento e logs](docs/BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md).
 
 ## Documento principal
 
