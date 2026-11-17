@@ -8,7 +8,9 @@
 
 > **Etapa 2B.2B validada em bancada:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados; builds e janela RX concluídos nos dois nós. **O firmware não transmite e não houve ensaio de enlace.** [Especificação e resultado do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
 
-> **Etapa 2B.2C (nova, aguardando teste em hardware):** escrita limitada e verificação byte a byte da FIFO de TX por SPI, sem transmissão RF. [Especificação](docs/BENCH_RA02_STAGE2B2C_TX_FIFO_STAGING.md).
+> **Etapa 2B.2C (validada em 17/11/2026):** ambos os RA-02 verificaram 15 bytes da FIFO TX por SPI em standby, sem RF. [Relatório e logs](docs/BENCH_RA02_STAGE2B2C_RUN_2026-11-17.md).
+
+> **Etapa 2B.2D (aguardando build/placa):** controle de sessão TX com simulação exclusiva no host (TxDone, timeout, intervalo e abortos). O firmware embarcado só pode manter a máquina de estados em LOCKED; **nenhuma transmissão RF é habilitada**. [Especificação](docs/BENCH_RA02_STAGE2B2D_TX_FSM.md).
 
 ## Documento principal
 

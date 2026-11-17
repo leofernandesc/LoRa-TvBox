@@ -34,6 +34,10 @@ O [plano dry-run](BENCH_RA02_STAGE2B2B_TX_DRYRUN.md) gera quadros PING experimen
 
 A próxima entrega de firmware implementa uma escrita de 15 bytes na área reservada da FIFO TX (`0x80`), com verificação por SPI, somente após uma janela RX e retorno a standby. É o primeiro teste físico planejado do caminho de armazenamento de quadro na FIFO, **não** uma transmissão de rádio. Ver [especificação 2B.2C](BENCH_RA02_STAGE2B2C_TX_FIFO_STAGING.md). Build ESP-IDF e execução nas placas ainda não realizados nesta revisão. O [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md) permanece aberto.
 
+## Etapa 2B.2D — controlador de sessão TX, simulação host somente
+
+O staging FIFO em 2B.2C foi validado nos dois RA-02 em 17/11/2026 (15 bytes, readback PASS, standby 0x89). O novo [controlador TX](BENCH_RA02_STAGE2B2D_TX_FSM.md) implementa uma FSM de sessão (TxDone, timeout, gaps, aborto e limite de três quadros planejados) independente do hardware. **Só os testes nativos podem iniciar a simulação**; no ESP-IDF a FSM permanece LOCKED, sem código de armamento ou de transmissão. Build e gravação da nova revisão ainda pendentes. A [revisão RF](BENCH_RA02_STAGE2B2_RF_GATE.md) continua aberta.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |

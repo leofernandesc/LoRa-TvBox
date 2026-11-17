@@ -11,6 +11,7 @@
 #include "ra02_radio.h"
 #include "link_packet.h"
 #include "bench_tx_plan.h"
+#include "bench_tx_fsm.h"
 
 static const char *TAG = "ltv_bench";
 
@@ -23,7 +24,7 @@ void app_main(void)
     const char *role = "NODE_A";
     const uint16_t peer_id = 2u;
 #endif
-    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2C (physical TX FIFO SPI readback, RF off)");
+    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2D (locked TX controller, RF off)");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d, expected_peer=%u",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID, (unsigned)peer_id);
     ESP_LOGW(TAG, "RF TX DISABLED: TX FIFO staging only; no PA or TX mode");
@@ -43,6 +44,19 @@ void app_main(void)
                  dry_run.estimated_airtime_us_total);
     } else {
         ESP_LOGE(TAG, "Offline link plan rejected: check bench node identity");
+    }
+    /* A real device can initialize and inspect the TX state machine, but the
+     * firmware build contains no entrypoint for arming/issuing packets.
+     * Only native host simulation may advance beyond LOCKED. */
+    ltv_bench_tx_fsm_t tx_fsm = {0};
+    if (ltv_bench_tx_fsm_init(&tx_fsm, &dry_run) &&
+        ltv_bench_tx_fsm_tick(&tx_fsm, 0u) == LTV_TX_LOCKED) {
+        ESP_LOGW(TAG, "TX FSM LOCKED (NO RF): planned=%u issued=%u completed=%u",
+                 (unsigned)tx_fsm.plan.packet_count,
+                 (unsigned)tx_fsm.issued,
+                 (unsigned)tx_fsm.completed);
+    } else {
+        ESP_LOGE(TAG, "TX FSM preparation rejected, RF remains disabled");
     }
     ESP_LOGI(TAG, "Radio SX1278/RA-02: SCK=%d MISO=%d MOSI=%d NSS=%d RESET=%d DIO0=%d SPI=%d Hz",
              CONFIG_LTV_RA02_SCK_GPIO, CONFIG_LTV_RA02_MISO_GPIO,

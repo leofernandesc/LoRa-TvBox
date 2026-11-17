@@ -40,3 +40,12 @@ trap 'rm -f "$BIN"' EXIT
   "$ROOT/components/ra02_radio/ra02_tx_stage.c" \
   "$ROOT/tests/host/test_ra02_tx_stage.c" -o "$BIN"
 "$BIN"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -DLTV_BENCH_HOST_TX_SIM_ONLY \
+  -I "$ROOT/components/link_packet/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/components/link_packet/bench_tx_plan.c" \
+  "$ROOT/components/link_packet/bench_tx_fsm.c" \
+  "$ROOT/tests/host/test_bench_tx_fsm.c" -o "$BIN"
+"$BIN"
