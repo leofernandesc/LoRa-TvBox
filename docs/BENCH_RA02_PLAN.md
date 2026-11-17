@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Objetivo:** desenvolver e verificar o transporte LoRa em hardware disponível sem alterar a arquitetura final Heltec V4/SX1262.  
-**Estado:** etapa 1 compilada e gravada nos dois ESP32 em 17/11/2026. O DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`; o WROOM-32D (NODE_A/ID 1) inicializou, mas leu `0x00` em duas sondagens. Veja o [relatório da execução](BENCH_RA02_RUN_2026-11-17.md) e os [logs completos de inicialização](bench-runs/2026-11-17/).
+**Estado:** etapa 1 compilada e gravada nos dois ESP32 em 17/11/2026. O DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`. O WROOM-32D (NODE_A/ID 1) leu `0x00` nas duas sondagens iniciais; após identificar um jumper queimado, o reteste leu `0x12`. Veja o [relatório da execução](BENCH_RA02_RUN_2026-11-17.md) e os [logs de inicialização](bench-runs/2026-11-17/).
 
 ## Hardware e conexões propostas
 
@@ -25,7 +25,7 @@
 
 | Etapa | Implementação | Critério de aceite |
 |---|---|---|
-| 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM pendente de correção após resposta `0x00` |
+| 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM: `0x00` inicialmente e `0x12` no reteste após identificar jumper queimado |
 | 2 — Comunicação física | Perfil RF legal e compatível, inicialização LoRa, TX/RX com CRC e métricas | A ↔ B com payload conhecido, RSSI/SNR, testes de perda |
 | 3 — Descoberta | Beacons, papel e identificação, sessão única, backoff | Encontrar vizinho e alternar turnos |
 | 4 — DTN | Modelo de registros, ordenação recente→antigo, buffer e mock de datalogger | Duplicatas, snapshots e interrupções testados |
@@ -72,7 +72,7 @@ Logs esperados: `TX DISABLED` seguido por `RegVersion(0x42)=0x12` em caso de SPI
 ## Execução física de 17/11/2026
 
 - NODE_B/ID 2 no ESP32 DevKit V1: gravação e boot concluídos; RA-02 respondeu `0x12`.
-- NODE_A/ID 1 no ESP32-WROOM-32D: gravação e boot concluídos; RA-02 respondeu `0x00` em duas sondagens, portanto a ligação do rádio neste nó ainda precisa ser verificada.
+- NODE_A/ID 1 no ESP32-WROOM-32D: nas duas sondagens iniciais o RA-02 respondeu `0x00`. No reteste posterior, após o usuário identificar um jumper queimado, `RegVersion` respondeu `0x12`; veja a captura adicional no relatório. O histórico inicial permanece preservado nos logs originais.
 - TX permaneceu desabilitado nos dois firmwares. Não houve ensaio de comunicação RF entre os nós.
 - [Relatório com ambiente, comandos e limites](BENCH_RA02_RUN_2026-11-17.md); [capturas de inicialização](bench-runs/2026-11-17/).
 
