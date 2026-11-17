@@ -4,11 +4,24 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define RA02_SX127X_REG_VERSION (0x42u)
-#define RA02_SX127X_VERSION_VALUE (0x12u)
+#define RA02_SX127X_REG_VERSION       (0x42u)
+#define RA02_SX127X_REG_OP_MODE       (0x01u)
+#define RA02_SX127X_REG_IRQ_FLAGS     (0x12u)
+#define RA02_SX127X_REG_DIO_MAPPING1  (0x40u)
+#define RA02_SX127X_VERSION_VALUE     (0x12u)
 
-/* SX127x SPI read: address bit 7 = 0, followed by a dummy byte. */
+/* Only permitted RegOpMode writes in stage 2A:
+ * low-frequency FSK sleep -> LoRa sleep -> LoRa standby.
+ * None of these modes enables the transmitter or PA.
+ */
+#define RA02_SX127X_FSK_SLEEP   (0x08u)
+#define RA02_SX127X_LORA_SLEEP  (0x88u)
+#define RA02_SX127X_LORA_STDBY  (0x89u)
+
 void ra02_wire_make_read(uint8_t reg, uint8_t frame[2]);
+void ra02_wire_make_write(uint8_t reg, uint8_t value, uint8_t frame[2]);
 bool ra02_wire_is_expected_version(uint8_t value);
+bool ra02_wire_is_safe_mode_write(uint8_t reg, uint8_t value);
+bool ra02_wire_matches_mode(uint8_t observed, uint8_t intended);
 
 #endif

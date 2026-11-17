@@ -15,9 +15,55 @@
 static const char *TAG = "ra02_radio";
 static spi_device_handle_t s_device;
 static bool s_bus_initialized;
+static bool s_probe_ok;
+static bool s_lora_standby;
+
+
+static esp_err_t ra02_read_reg(uint8_t reg, uint8_t *value)
+{
+    if (value == NULL) return ESP_ERR_INVALID_ARG;
+    if (s_device == NULL) return ESP_ERR_INVALID_STATE;
+    uint8_t tx[2] = {0};
+    uint8_t rx[2] = {0};
+    ra02_wire_make_read(reg, tx);
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    trans.rx_buffer = rx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+    if (ret == ESP_OK) *value = rx[1];
+    return ret;
+}
+
+/* The only register-write path in stage 2A. No arbitrary writes, RX or TX. */
+static esp_err_t ra02_write_checked_mode(uint8_t mode)
+{
+    if (s_device == NULL) return ESP_ERR_INVALID_STATE;
+    if (!ra02_wire_is_safe_mode_write(RA02_SX127X_REG_OP_MODE, mode)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint8_t tx[2] = {0};
+    ra02_wire_make_write(RA02_SX127X_REG_OP_MODE, mode, tx);
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+    if (ret != ESP_OK) return ret;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    uint8_t actual = 0;
+    ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &actual);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(actual, mode)) {
+        ESP_LOGE(TAG, "RegOpMode mismatch: requested=0x%02x read=0x%02x", mode, actual);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
+}
 
 void ra02_radio_deinit(void)
 {
+    s_lora_standby = false;
+    s_probe_ok = false;
     if (s_device != NULL) {
         esp_err_t ret = spi_bus_remove_device(s_device);
         if (ret != ESP_OK) {
@@ -41,6 +87,8 @@ esp_err_t ra02_radio_probe(uint8_t *version)
         return ESP_ERR_INVALID_ARG;
     }
     *version = 0;
+    s_probe_ok = false;
+    s_lora_standby = false;
     if (s_device != NULL || s_bus_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -149,5 +197,70 @@ esp_err_t ra02_radio_probe(uint8_t *version)
         ra02_radio_deinit();
         return ESP_ERR_INVALID_RESPONSE;
     }
+    s_probe_ok = true;
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_enter_lora_standby(uint8_t *op_mode)
+{
+    if (op_mode == NULL) return ESP_ERR_INVALID_ARG;
+    *op_mode = 0;
+    if (!s_probe_ok || s_device == NULL) return ESP_ERR_INVALID_STATE;
+
+    if (s_lora_standby) {
+        esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, op_mode);
+        if (ret != ESP_OK) return ret;
+        return ra02_wire_matches_mode(*op_mode, RA02_SX127X_LORA_STDBY) ?
+               ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    }
+    uint8_t original = 0;
+    esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &original);
+    if (ret != ESP_OK) return ret;
+
+    /* After hardware reset SX127x should be in FSK standby. */
+    if ((original & 0x87u) != 0x01u) {
+        ESP_LOGE(TAG, "Unexpected post-reset mode: 0x%02x", original);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const uint8_t sequence[] = {
+        RA02_SX127X_FSK_SLEEP,
+        RA02_SX127X_LORA_SLEEP,
+        RA02_SX127X_LORA_STDBY
+    };
+    for (size_t i = 0; i < sizeof(sequence); ++i) {
+        ret = ra02_write_checked_mode(sequence[i]);
+        if (ret != ESP_OK) return ret;
+    }
+    ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, op_mode);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(*op_mode, RA02_SX127X_LORA_STDBY)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    s_lora_standby = true;
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_read_status(ra02_radio_status_t *status)
+{
+    if (status == NULL) return ESP_ERR_INVALID_ARG;
+    memset(status, 0, sizeof(*status));
+    if (!s_lora_standby || s_device == NULL) return ESP_ERR_INVALID_STATE;
+
+    esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_VERSION, &status->version);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_is_expected_version(status->version)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &status->op_mode);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(status->op_mode, RA02_SX127X_LORA_STDBY)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    ret = ra02_read_reg(RA02_SX127X_REG_IRQ_FLAGS, &status->irq_flags);
+    if (ret != ESP_OK) return ret;
+    ret = ra02_read_reg(RA02_SX127X_REG_DIO_MAPPING1, &status->dio_mapping1);
+    if (ret != ESP_OK) return ret;
+    status->dio0_level = gpio_get_level(CONFIG_LTV_RA02_DIO0_GPIO);
     return ESP_OK;
 }

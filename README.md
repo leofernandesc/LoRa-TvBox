@@ -1,8 +1,8 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). Este branch contém somente a etapa inicial de diagnóstico SPI, com TX RF desabilitado. Leia o [plano de bancada](docs/BENCH_RA02_PLAN.md) antes da ligação física. A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
+> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). Esta branch inclui agora a Etapa 2A: diagnóstico SPI e entrada controlada em LoRa standby, mantendo TX RF desabilitado. Leia o [plano de bancada](docs/BENCH_RA02_PLAN.md) antes da ligação física. A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
-> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico SPI para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
+> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico SPI e LoRa standby para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
 ## Documento principal
 
