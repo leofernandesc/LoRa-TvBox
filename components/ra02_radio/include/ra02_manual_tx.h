@@ -16,6 +16,15 @@
 #define RA02_MANUAL_TX_TIMEOUT_MS (500u)
 
 bool ra02_manual_tx_is_command(const char *line, size_t length);
+
+typedef struct {
+    char line[5];
+    size_t used;
+    bool discard;
+} ra02_manual_tx_input_t;
+
+/* Only a complete, exact line arms the manual attempt. */
+bool ra02_manual_tx_feed(ra02_manual_tx_input_t *input, char ch);
 bool ra02_manual_tx_is_low_power_config(uint8_t pa_config, uint8_t pa_dac);
 bool ra02_manual_tx_irq_done(uint8_t flags);
 

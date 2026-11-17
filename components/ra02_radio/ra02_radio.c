@@ -477,12 +477,20 @@ esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
                 RA02_RX_IRQ_TIMEOUT)) == 0u) return ESP_OK;
 
     uint8_t payload_length = 0;
+    bool crc_present = false;
     if ((irq & RA02_RX_IRQ_DONE) != 0u &&
         (irq & RA02_RX_IRQ_CRC_ERROR) == 0u) {
-        ret = ra02_read_reg(0x13u, &payload_length); /* RegRxNbBytes */
+        uint8_t hop_channel = 0;
+        ret = ra02_read_reg(0x1cu, &hop_channel); /* RegHopChannel */
         if (ret != ESP_OK) return ret;
+        /* In explicit-header mode the receiver uses the CRC bit in the header. */
+        crc_present = (hop_channel & 0x40u) != 0u;
+        if (crc_present) {
+            ret = ra02_read_reg(0x13u, &payload_length); /* RegRxNbBytes */
+            if (ret != ESP_OK) return ret;
+        }
     }
-    event->kind = ra02_rx_classify(irq, payload_length, capacity);
+    event->kind = ra02_rx_classify(irq, payload_length, capacity, crc_present);
     if (event->kind != RA02_RX_FRAME) {
         return ra02_clear_rx_irq(irq);
     }

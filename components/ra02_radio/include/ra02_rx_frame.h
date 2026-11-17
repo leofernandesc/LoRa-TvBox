@@ -2,6 +2,7 @@
 #define RA02_RX_FRAME_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #define RA02_RX_IRQ_TIMEOUT   0x80u
@@ -17,9 +18,9 @@ typedef enum {
     RA02_RX_TIMEOUT
 } ra02_rx_kind_t;
 
-/* Only real RX_DONE without CRC error and with length 1..64 is a frame. */
+/* Explicit-header RX requires an actual payload CRC and a bounded length. */
 ra02_rx_kind_t ra02_rx_classify(uint8_t irq, uint8_t payload_length,
-                                size_t buffer_capacity);
+                                size_t buffer_capacity, bool crc_present);
 
 /* Estimates for SX1278 at LF (433 MHz). Quarter dB units avoid float.
  * Packet RSSI uses LF offset -164 dBm and negative SNR correction.

@@ -1,10 +1,11 @@
 #include "ra02_rx_frame.h"
 
 ra02_rx_kind_t ra02_rx_classify(uint8_t irq, uint8_t payload_length,
-                                size_t buffer_capacity)
+                                size_t buffer_capacity, bool crc_present)
 {
     if ((irq & RA02_RX_IRQ_CRC_ERROR) != 0u) return RA02_RX_CRC_ERROR;
     if ((irq & RA02_RX_IRQ_DONE) != 0u) {
+        if (!crc_present) return RA02_RX_CRC_ERROR;
         if (payload_length == 0u || payload_length > RA02_RX_FRAME_MAX ||
             payload_length > buffer_capacity) return RA02_RX_BAD_LENGTH;
         return RA02_RX_FRAME;

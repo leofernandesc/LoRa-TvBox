@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "driver/uart.h"
 #include "esp_err.h"
@@ -22,30 +23,11 @@ static const char *TAG = "ltv_manual_ping";
 #define MANUAL_LISTEN_MS (180000u)
 #define MANUAL_POLL_MS (20u)
 
-typedef struct {
-    char line[12];
-    size_t used;
-} manual_serial_t;
-
-static bool manual_command_pending(manual_serial_t *input)
+static bool manual_command_pending(ra02_manual_tx_input_t *input)
 {
     uint8_t ch = 0u;
     while (uart_read_bytes(UART_NUM_0, &ch, 1u, 0u) == 1) {
-        if (ch == '\n' || ch == '\r') {
-            if (input->used == 0u) continue;
-            const size_t n = input->used;
-            input->line[n] = (char)ch;
-            input->used = 0u;
-            if (ra02_manual_tx_is_command(input->line, n + 1u)) return true;
-            ESP_LOGW(TAG, "Ignored serial command; type exactly PING + Enter");
-            continue;
-        }
-        if (input->used + 1u >= sizeof(input->line)) {
-            input->used = 0u;
-            ESP_LOGW(TAG, "Serial command too long; discarded");
-            continue;
-        }
-        input->line[input->used++] = (char)ch;
+        if (ra02_manual_tx_feed(input, (char)ch)) return true;
     }
     return false;
 }
@@ -133,7 +115,7 @@ void ltv_manual_ping_run(void)
     ESP_LOGI(TAG, "Listening at 433.920 MHz (RX continuous). Type PING + Enter when ready.");
     ltv_link_rx_t rx = {0};
     if (!ltv_link_rx_init(&rx, peer)) goto cleanup_uart;
-    manual_serial_t serial = {0};
+    ra02_manual_tx_input_t serial = {0};
     bool tx_attempted = false;
     for (unsigned elapsed = 0u; elapsed < MANUAL_LISTEN_MS;
          elapsed += MANUAL_POLL_MS) {
@@ -164,10 +146,13 @@ void ltv_manual_ping_run(void)
             break;
         }
         if (outcome.result == LTV_RX_ACCEPTED) {
+            const bool ping = outcome.packet.payload_len == 4u &&
+                              memcmp(outcome.packet.payload, "PING", 4u) == 0;
             ESP_LOGI(TAG, "PHYSICAL RxDone: VALID peer=%u seq=%" PRIu32
-                     " bytes=%u RSSI_q4=%d SNR_q4=%d",
+                     " bytes=%u crc=OK payload=%s RSSI_q4=%d SNR_q4=%d",
                      (unsigned)outcome.packet.sender_id, outcome.packet.sequence,
-                     (unsigned)outcome.length, (int)outcome.rssi_q4, (int)outcome.snr_q4);
+                     (unsigned)outcome.length, ping ? "PING" : "OTHER",
+                     (int)outcome.rssi_q4, (int)outcome.snr_q4);
         } else if (outcome.result != LTV_RX_NONE) {
             ESP_LOGW(TAG, "RX diagnostic: result=%d IRQ=0x%02x", (int)outcome.result,
                      event.irq);

@@ -14,6 +14,17 @@ int main(void)
     assert(!ra02_manual_tx_is_command("PING PING\n", 10u));
     assert(!ra02_manual_tx_is_command("PING\nPING\n", 10u));
     assert(!ra02_manual_tx_is_command(NULL, 5u));
+    ra02_manual_tx_input_t input = {0};
+    const char overlong[] = "0123456789ABPING\r\nPINGextra\n";
+    for (size_t i = 0; i < sizeof(overlong) - 1u; ++i) {
+        assert(!ra02_manual_tx_feed(&input, overlong[i]));
+    }
+    assert(!ra02_manual_tx_feed(&input, 'P'));
+    assert(!ra02_manual_tx_feed(&input, 'I'));
+    assert(!ra02_manual_tx_feed(&input, 'N'));
+    assert(!ra02_manual_tx_feed(&input, 'G'));
+    assert(ra02_manual_tx_feed(&input, '\r'));
+    assert(!ra02_manual_tx_feed(&input, '\n'));
     assert(ra02_manual_tx_is_low_power_config(0x80u, 0x84u));
     assert(!ra02_manual_tx_is_low_power_config(0x8fu, 0x84u));
     assert(!ra02_manual_tx_is_low_power_config(0x80u, 0x87u));
