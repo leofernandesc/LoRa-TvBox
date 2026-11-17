@@ -3,7 +3,7 @@
 **Branch:** `feature/ra02-esp32-bench`  
 **Hardware:** RA-02/SX1278 com ESP32-WROOM-32D (NODE_A/1) e ESP32 DevKit V1 (NODE_B/2).  
 **Base validada:** Etapa 2B.1, perfil RX 433,920 MHz / BW125 / SF7 / CR4/5 / CRC.  
-**Este incremento ainda exige compilação e teste nas placas. TX permanece ausente.**
+**Status em 17/11/2026:** testes host, builds, gravações e janela RX executados nos dois nós; TX permanece ausente. Não houve `RxDone`, portanto a leitura de FIFO ainda não foi exercitada fisicamente.
 
 ## Formato binário de ensaio, não DTN
 
@@ -34,22 +34,15 @@ Validação exata do tamanho, da versão, do tipo, do ID e do contador. A única
 
 O codec está preparado para uma futura geração de quadros de ensaio, mas **não há chamada de TX, configuração de PA, escrita na FIFO TX ou comando de modo TX neste firmware**. Com os dois nós em RX, é normal observar zero pacotes válidos.
 
-## Verificações e pendências
+## Validações executadas e pendentes
 
-- Testes host executados neste incremento: codec, vetor binário, limites, versão, sequência, classificação de IRQ/CRC e conversão RSSI/SNR: **PASS** com GCC e sanitizador.
-- Testes host anteriores: haviam passado na Etapa 2B.1; deverão ser repetidos nesta revisão.
-- **Não executados aqui:** build real ESP-IDF v5.5.6 desta revisão, flashes e validação física do FIFO. Não afirmar que uma recepção válida ocorreu sem evidência de transmissor.
-- A ausência de pacote não valida o caminho de FIFO nem o cálculo de métricas em hardware. Um futuro enlace controlado será necessário.
+- Os quatro grupos de testes host passaram: framing/modos seguros, perfil RX/whitelist, codec/limites/sequência e classificação IRQ/CRC/RSSI/SNR.
+- Builds ESP-IDF v5.5.6 para NODE_A/1 e NODE_B/2: **PASS**, com `esp32`, flash 4 MB e `sdkconfig` independentes.
+- Flashes nos dois ESP32: **PASS**, hashes verificados; sem erase integral ou alteração de eFuses.
+- Ambos reportaram `RegVersion=0x12`, `RegOpMode=0x89` → perfil RX → `RegOpMode=0x8D`, dez segundos de escuta, retorno a standby e `radio_error=0`.
+- Resultado esperado sem transmissor: `accepted=0`, `CRC_fail=0` e demais contadores zero.
+- **Pendente:** uma recepção real de quadro com `RxDone` que exercite `RegRxNbBytes`, ponteiro e FIFO SPI, seguida de validação de codec e métricas com dados provenientes do rádio. Não houve essa evidência nesta etapa.
 
-### Critérios para o Codex
-
-1. Sincronizar a branch com segurança, preservar `.config/` e stashes; não modificar `main`.
-2. Ativar ESP-IDF v5.5.6, target `esp32`, e executar `./tools/test_host.sh`.
-3. Compilar perfis NODE_A/1 e NODE_B/2 separadamente com configurações flash 4 MB.
-4. Auditar registro/IRQ/FIFO e ausência de rotas TX. Corrigir apenas erros demonstrados e refazer testes.
-5. Confirmar portas físicas `/dev/serial/by-path/` antes de gravar os dois ESP32.
-6. Capturar monitor serial durante a janela RX, confirmar versões, `RegOpMode=0x8D`, resumo e retorno a standby. Não exigir quadros válidos nesta etapa.
-7. Publicar relatório/logs num único commit na branch `feature/ra02-esp32-bench`, sem merge.
-8. **Não habilitar TX nem realizar ensaio irradiado**. A [revisão RF](BENCH_RA02_STAGE2B2_RF_GATE.md) é uma condição separada.
+O [relatório da execução](BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md) e os [logs seriais](bench-runs/2026-11-17/) registram os resultados. A [revisão RF](BENCH_RA02_STAGE2B2_RF_GATE.md) continua sendo condição separada antes de qualquer transmissor; TX não foi habilitado nem testado.
 
 Referências: [Semtech, SX1276/77/78/79, registradores FIFO/RSSI/IRQ](https://s3.amazonaws.com/snapeda/datasheet/SX1276_Semtech.pdf); [Espressif, SPI Master IDF v5.5.6](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32/api-reference/peripherals/spi_master.html).

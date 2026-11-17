@@ -18,11 +18,11 @@ As duas antenas originais que vieram com os módulos RA-02 serão usadas nos tes
 
 ## Etapa 2B.2 — pré-TX
 
-A Etapa 2B.1 foi validada em 17/11/2026 nos dois ESP32, com `RegVersion=0x12`, `RegOpMode=0x8D` durante RX e retorno a standby. Antes de irradiar RF, consultar a [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md). O código de enlace e RX com payload será o próximo incremento; TX continuará desabilitado por padrão até a liberação técnica.
+Antes de irradiar RF, consultar a [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md). TX continua desabilitado até liberação técnica específica.
 
 ## Etapa 2B.2A — recepção de frames (sem TX)
 
-A Etapa 2B.1 foi validada nos dois nós. O novo [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementa leitura de IRQ/FIFO e extração de RSSI/SNR, além de codec experimental independente de hardware. A aplicação observa uma janela de RX de 10 segundos, sem transmitir. **A compilação ESP-IDF e os testes físicos desta nova versão permanecem pendentes**. Em ausência de transmissor, zero quadros aceitos é o resultado esperado.
+O [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementa leitura de IRQ/FIFO e extração de RSSI/SNR, além de codec experimental independente de hardware. Builds, gravações e janela RX de 10 segundos passaram nos dois nós; ambos reportaram zero eventos e `radio_error=0`, como esperado sem transmissor. A janela e os modos foram validados em hardware, mas a leitura FIFO/interpretação física permanecem pendentes até haver um quadro real recebido. Consulte o [relatório de execução](BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md) e os [logs seriais](bench-runs/2026-11-17/).
 
 A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória antes de qualquer teste irradiado.
 
@@ -48,7 +48,7 @@ A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória
 | Etapa | Implementação | Critério de aceite |
 |---|---|---|
 | 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM: `0x00` inicialmente e `0x12` no reteste após identificar jumper queimado |
-| 2 — Comunicação física | 2B.1 receptor RX-only validado; 2B.2 enlace TX/RX após revisão RF | Configuração RX em ambos concluída; depois pacotes A ↔ B, RSSI/SNR e perdas |
+| 2 — Comunicação física | 2B.1 receptor RX-only; 2B.2A RX/codec; 2B.2 enlace TX/RX após gate RF | RX contínuo em ambos validado; falta exercitar FIFO com quadro real e, depois da liberação, enlace A ↔ B |
 | 3 — Descoberta | Beacons, papel e identificação, sessão única, backoff | Encontrar vizinho e alternar turnos |
 | 4 — DTN | Modelo de registros, ordenação recente→antigo, buffer e mock de datalogger | Duplicatas, snapshots e interrupções testados |
 | 5 — Gateway | Confirmação somente após persistência e autenticação; integração TV Box a seguir | Nenhuma exclusão indevida, retomada após falhas |

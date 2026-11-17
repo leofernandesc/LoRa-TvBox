@@ -83,7 +83,7 @@ void app_main(void)
         ra02_radio_rx_event_t event = {0};
         ret = ra02_radio_poll_frame(frame_buffer, sizeof(frame_buffer), &event);
         if (ret != ESP_OK) {
-            ESP_LOGE(TAG, "RX poll SPI failure: %s", esp_err_to_name(ret));
+            ESP_LOGE(TAG, "RX poll failed: %s", esp_err_to_name(ret));
             radio_error = true;
             break;
         }

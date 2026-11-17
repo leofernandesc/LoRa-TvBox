@@ -1,10 +1,10 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A e 2B.1 foram compiladas, gravadas e validadas nos dois nós: ambos leram `RegVersion=0x12`, entraram em RX contínuo e retornaram a LoRa standby, sem transmissão RF. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório da Etapa 2A](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md) e o [relatório da Etapa 2B.1](docs/BENCH_RA02_STAGE2B1_RUN_2026-11-17.md) antes da ligação física. A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
+> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1 e 2B.2A foram compiladas e testadas nos dois nós, sem TX. Na 2B.2A, ambos completaram dez segundos em RX e retornaram a standby, mas nenhum quadro chegou a acionar a FIFO. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), os [relatórios de execução](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md) e [2B.2A](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md), além da [especificação RX](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
 > **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
-> **Novo incremento (Etapa 2B.2A):** leitura real de FIFO RX, validação de pacotes experimentais e contadores de RSSI/SNR/CRC. Código publicado para compilação e ensaio; **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md).
+> **Etapa 2B.2A:** infraestrutura RX e polling de IRQ executados nas placas; codec e classificação passaram nos testes host. Ainda falta receber um quadro real para validar FIFO e interpretação no rádio. **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md) e [resultado](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
 
 ## Documento principal
 
@@ -39,6 +39,7 @@ Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integra
 - [Relatório de bancada RA-02 — 17/11/2026](docs/BENCH_RA02_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2A — 17/11/2026](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2B.1 — 17/11/2026](docs/BENCH_RA02_STAGE2B1_RUN_2026-11-17.md).
+- [Relatório de validação da Etapa 2B.2A — 17/11/2026](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
 
 ## Referências
 
