@@ -20,3 +20,26 @@ Não há novas medições regulatórias/elétricas. Hardware desta revisão NÃO
 Nenhum dispositivo foi acessado, gravado ou usado para transmitir nesta execução.
 
 Reprodução: `./tools/test_host.sh`; sanitizadores: `SANITIZE=1 ./tools/test_host.sh`.
+
+## Marcos 2 e 3 — enlace inteiramente simulado
+
+Adaptador mínimo e backend limitado em link_transport; contrato sem registradores.
+A FSM/codec/plan/tracker reais são reutilizados. Nenhum timer RF foi adicionado.
+Produção recusa envio; host_link fica fora do CMake e falha com ESP_PLATFORM.
+O teste básico e o E2E passaram normalmente e com ASan/UBSan. Nenhuma correção
+no codec, tracker ou FSM existente foi necessária. Detectamos durante a revisão
+do novo controlador que eventos DONE tardios repetidos poderiam incrementar
+mais de uma vez o contador timeout; o contador agora só avança na transição e
+há regressão específica no E2E. SAFE falho permanece erro explícito.
+
+A→B e B→A: 3/3 quadros de 15 bytes válidos em cada cenário. Perda/duplicação/
+reordenação: 3 SEND aceitos, 4 eventos entregues (incluindo cópias), 2 válidos,
+2 duplicados/antigos, 1 lacuna histórica. Corrupções injetadas: 1 CRC inválido,
+3 malformados e 1 peer inesperado, seguidos de um quadro válido. Deadline sem
+TxDone: 1 timeout, zero retry. Abortos e falhas de backend testados.
+Todas essas métricas são SIMULATED; não representam RF, perdas medidas ou RSSI.
+
+Builds finais dos dois perfis e auditorias ELF PASS, mantendo TX bloqueado e
+sem símbolos host. Hardware desta revisão NÃO TESTADO; sem flash ou acesso serial.
+Workflow host.yml executa suíte normal e sanitizada no GitHub sem hardware.
+Ver detalhes e limites em LINK_TRANSPORT.md.

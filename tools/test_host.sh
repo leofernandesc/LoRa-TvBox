@@ -68,3 +68,27 @@ fi
   "$ROOT/components/link_transport/tx_unavailable.c" "$ROOT/components/link_transport/host_link.c" \
   "$ROOT/tests/host/test_link_transport.c" -o "$BIN"
 "$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -DLTV_BENCH_HOST_TX_SIM_ONLY \
+  -I "$ROOT/components/link_packet/include" -I "$ROOT/components/link_transport/include" \
+  "$ROOT/components/link_packet/link_packet.c" "$ROOT/components/link_packet/bench_tx_plan.c" \
+  "$ROOT/components/link_packet/bench_tx_fsm.c" \
+  "$ROOT/components/link_transport/tx_unavailable.c" "$ROOT/components/link_transport/host_link.c" \
+  "$ROOT/tests/host/test_link_e2e.c" -o "$BIN"
+"$BIN"
+
+# Verify production compilation excludes simulation entrypoints and rejects
+# attempts to combine the host-only opt-in with an ESP-IDF build.
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -c "$ROOT/components/link_packet/bench_tx_fsm.c" -o "$BIN"
+if nm -g "$BIN" | grep -q 'ltv_bench_tx_fsm_sim_'; then
+  echo 'FAIL: production object exports simulation entrypoints' >&2; exit 1
+fi
+if "${CC:-cc}" -std=c11 -DESP_PLATFORM -DLTV_BENCH_HOST_TX_SIM_ONLY \
+  -I "$ROOT/components/link_packet/include" \
+  -c "$ROOT/components/link_packet/bench_tx_fsm.c" -o "$BIN" 2>/dev/null; then
+  echo 'FAIL: ESP_PLATFORM accepted host simulation opt-in' >&2; exit 1
+fi
+echo 'PASS: production symbol exclusion and embedded simulation compile guard'

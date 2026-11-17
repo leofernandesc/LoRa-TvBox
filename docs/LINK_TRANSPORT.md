@@ -27,3 +27,23 @@ física foi implementada. O preflight informativo não é parâmetro do transpor
 Limite experimental: sequência reinicia em 1 após reset explícito dos nós lógicos;
 não é identidade DTN persistente nem proteção anti-replay. O tracker preservado
 rejeita sequências antigas; reset de ambos é necessário para novo ensaio isolado.
+
+## Métricas de simulação
+
+Reproduzir: `./tools/test_host.sh`; sanitizadores: `SANITIZE=1 ./tools/test_host.sh`.
+A suíte imprime SIMULATED por cenário, com planned, sent, delivered, valid,
+duplicate_or_old, CRC, malformed, missing, timeout, abort e backend_errors.
+`sent` é SEND aceito pelo mock, não transmissão física. `delivered` conta eventos
+RX, incluindo cópias injetadas (pode exceder sent). `valid/sent` é a razão de
+quadros únicos aceitos por solicitações aceitas; denominador zero é indefinido.
+As amostras de corrupção são repetições deliberadas do mesmo quadro e não
+constituem estimativa de confiabilidade de canal. `missing` é o contador histórico
+de lacunas entre sequências observadas; um quadro atrasado não desfaz a lacuna.
+RSSI=-100 dBm e SNR=7 dB no evento são constantes SIMULATED, não medidas.
+
+Nominais A→B e B→A: 3 planejados, 3 enviados simulados, 3 entregues, 3 válidos.
+Falhas determinísticas: perda, duplicação, fora de ordem, CRC, truncamento,
+comprimento acima do buffer, versão desconhecida, peer inesperado, falta de
+TxDone/deadline, evento DONE em LOCKED/terminal, aborto pendente/idempotente,
+falhas de init/send/SAFE e ausência de autorização host. Reset experimental
+recomeça a sequência e tracker explicitamente. Todos são testes software.
