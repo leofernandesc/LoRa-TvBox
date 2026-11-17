@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Base já validada:** 2B.2B, 5/5 testes host e dois builds/gravações ESP-IDF 5.5.6, TX desligado; nenhum pacote recebido.  
-**Estado desta entrega:** código preparado para o Codex compilar e verificar em placa; resultados físicos **ainda não existem**.
+**Estado desta entrega:** validada nas duas placas em 17/11/2026; seis grupos host PASS, builds e gravações concluídos, FIFO de 15 bytes comparada com sucesso em standby. Veja o [relatório de execução](BENCH_RA02_STAGE2B2C_RUN_2026-11-17.md).
 
 ## Objetivo específico
 
