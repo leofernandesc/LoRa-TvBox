@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Hardware:** NODE_A/ESP32-WROOM-32D e NODE_B/ESP32 DevKit V1; cada um com um RA-02/SX1278.  
-**Estado:** código publicado para validação ESP-IDF e bancada. Os logs históricos da etapa 1 (RegVersion=0x12 em ambos os módulos) permanecem preservados.
+**Estado:** compilada e validada em bancada nos dois nós em 17/11/2026. Ambos os RA-02 responderam `RegVersion=0x12` e permaneceram em LoRa standby (`RegOpMode=0x89`), sem transmissão. Os logs históricos da etapa 1 permanecem preservados. Consulte o [relatório da execução](BENCH_RA02_STAGE2A_RUN_2026-11-17.md).
 
 ## Escopo de software
 
@@ -19,25 +19,19 @@
 - A aplicação finaliza o diagnóstico e libera o SPI; o transceptor permanece em standby, sem transmissão.
 - Não há perfil de frequência, potência, ganho, SF, BW, CR, preâmbulo, CRC, FIFO TX/RX nem troca de pacotes.
 
-## Validação realizada nesta entrega
+## Validação de software e hardware
 
-- Teste host da montagem SPI, versão esperada `0x12`, whitelist estrita das três únicas escritas em `RegOpMode` e detecção de respostas de modo incoerentes: **PASS**.
-- Verificação sintática do driver por GCC com cabeçalhos simulados do ESP-IDF: **PASS**, não equivalente a build do SDK.
-- **Não foi executada compilação real com ESP-IDF v5.5.6 nem gravação em hardware neste ambiente.**
+- `./tools/test_host.sh`: **PASS** para frames SPI, versão esperada `0x12` e política fail-closed de transição para LoRa standby.
+- Builds separados NODE_A e NODE_B com ESP-IDF v5.5.6, target `esp32` e flash configurada em 4 MB: **PASS**.
+- Gravação verificada por hash nos ESP32-WROOM-32D (NODE_A/1) e DevKit V1 (NODE_B/2): **PASS**.
+- Os dois monitores reportaram `RegVersion=0x12`, `RegOpMode=0x89` e `TX DISABLED`.
+- `IRQ`, `DIO_MAPPING1` e `DIO0` foram lidos apenas como observações; não são evidência de recepção de pacote.
 
-## Validação solicitada ao Codex
+Os logs seriais e detalhes de ambiente, build, portas e gravação estão no [relatório de execução da Etapa 2A](BENCH_RA02_STAGE2A_RUN_2026-11-17.md). Essa validação não inclui transmissão, recepção, alcance ou medição de emissões RF.
 
-1. Sincronizar esta branch sem sobrescrever alterações locais.
-2. Ativar a instalação já existente do ESP-IDF v5.5.6, target `esp32`, preservando os SDKs atuais.
-3. Executar `./tools/test_host.sh` e `idf.py build` com os dois perfis versionados `sdkconfig.bench-node-a.defaults` e `sdkconfig.bench-node-b.defaults`, mantendo `sdkconfig` e builds separados.
-4. Após sucesso do build e identificação **inequívoca** das duas portas USB, gravar NODE_A no WROOM e NODE_B no DevKit, conforme autorização.
-5. No monitor serial, buscar os logs:
-   - `RA-02 SPI probe OK: RegVersion(0x42)=0x12`
-   - `LoRa standby OK: RegOpMode(0x01)=0x89`
-   - `Read-only status: IRQ=... DIO_MAPPING1=... DIO0=...`
-   - `TX DISABLED`.
-6. Registrar resultados completos no diretório `docs/bench-runs/` e um relatório de execução datado. Se houver correções necessárias de código, publicar um único commit na branch e comunicar arquivos, logs e revisão.
-7. Não habilitar transmissão ou alterar frequência/potência nesta validação.
+## Limites mantidos
+
+Não foram configurados frequência, potência, PA, RX, TX, CAD ou parâmetros LoRa. O teste confirma o probe SPI e a entrada em standby; não valida antenas, enlace, alcance, interoperabilidade ou conformidade regulatória.
 
 ## Antenas e RF
 

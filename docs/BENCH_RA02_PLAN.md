@@ -4,9 +4,9 @@
 **Objetivo:** desenvolver e verificar o transporte LoRa em hardware disponível sem alterar a arquitetura final Heltec V4/SX1262.  
 **Estado:** etapa 1 compilada e gravada nos dois ESP32 em 17/11/2026. O DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`. O WROOM-32D (NODE_A/ID 1) leu `0x00` nas duas sondagens iniciais; após identificar um jumper queimado, o reteste leu `0x12`. Veja o [relatório da execução](BENCH_RA02_RUN_2026-11-17.md) e os [logs de inicialização](bench-runs/2026-11-17/).
 
-## Etapa 2A — código preparado para teste local
+## Etapa 2A — SX1278 em LoRa standby, sem transmissão
 
-Implementados (ainda **não compilados nem testados em placa** nesta entrega) entrada controlada em modo LoRa standby sem TX, escrita SPI de modo estritamente limitada, leitura de `RegOpMode`, `RegIrqFlags`, `RegDioMapping1` e amostragem de DIO0. Ver [especificação da Etapa 2A](BENCH_RA02_STAGE2A.md).
+Implementados, compilados e validados nos dois nós: entrada controlada em modo LoRa standby sem TX, escrita SPI de modo estritamente limitada, leitura de `RegOpMode`, `RegIrqFlags`, `RegDioMapping1` e amostragem de DIO0. Ambos os dispositivos reportaram `RegVersion=0x12` e `RegOpMode=0x89`. Ver [especificação da Etapa 2A](BENCH_RA02_STAGE2A.md), [relatório de execução](BENCH_RA02_STAGE2A_RUN_2026-11-17.md) e capturas em `docs/bench-runs/2026-11-17/`.
 
 As **antenas padrão fornecidas com os RA-02** serão a referência inicial, conforme confirmação do responsável. A procedência não substitui a verificação da frequência nominal/conectores nem a revisão regulatória anterior a TX. As outras duas antenas permanecem sem modelo confirmado.
 
