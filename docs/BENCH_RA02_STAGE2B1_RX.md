@@ -34,7 +34,7 @@ O perfil é fixo nesta etapa e o gerador de FRF utiliza inteiros de 64 bits. O v
 
 Falhas de escrita, leitura, SPI e transição devem resultar em logs de erro e interrupção do fluxo; a rotina de liberação tenta sair de RX antes de liberar SPI. A ausência de pacotes é normal, pois nenhum nó transmitirá.
 
-## Validação solicitada ao Codex
+## Procedimento de validação
 
 1. Atualizar a branch com segurança, preservando o `.config/` local e o stash.
 2. Ativar ESP-IDF v5.5.6 (target `esp32`) já instalado.
@@ -46,8 +46,23 @@ Falhas de escrita, leitura, SPI e transição devem resultar em logs de erro e i
    - `RX profile OK: center=433920000 Hz, BW=125k SF7 CR4/5 CRC=ON`
    - `RX continuous OK: RegOpMode(0x01)=0x8D; TX DISABLED`
    - cinco amostras RX e `RX stopped: LoRa standby restored`
-6. Documentar resultados de build/hardware, eventuais correções, e subir um commit consolidado na branch **somente** se houver resultados novos.
+6. Documentar resultados de build/hardware e eventuais correções em um commit consolidado na branch de bancada.
 7. Não ativar TX nem fazer ensaio de enlace nesta execução.
+
+## Resultado da execução — 17/11/2026
+
+**Etapa 2B.1 aprovada nos dois nós.** Ambos foram compilados com ESP-IDF v5.5.6 / target `esp32`, gravados nas portas físicas previamente mapeadas e reiniciados pelo monitor serial. Em cada rádio, o firmware leu `RegVersion=0x12`, verificou `RegOpMode=0x89`, configurou e conferiu os registradores do perfil RX, entrou em RX contínuo (`0x8D`), fez cinco amostras e retornou a standby (`0x89`). TX e PA permaneceram sem caminho de controle.
+
+| Nó | Papel / placa | RegVersion | Standby inicial | RX contínuo | Amostras IRQ/DIO0 | Standby final |
+|---|---|---:|---:|---:|---|---:|
+| NODE_A | ID 1 / ESP32-WROOM-32D | `0x12` | `0x89` | `0x8D` | cinco: `0x00 / 0` | `0x89` |
+| NODE_B | ID 2 / ESP32 DevKit V1 | `0x12` | `0x89` | `0x8D` | cinco: `0x00 / 0` | `0x89` |
+
+O driver faz leitura de retorno após cada escrita de configuração RX; `RX profile OK` só é registrado quando todas coincidem. A mudança de modo RX e o retorno a standby também são verificados por leitura de `RegOpMode`. As amostras de IRQ/DIO0 são apenas níveis observados, não indicam recepção válida; nenhum pacote foi transmitido ou interpretado.
+
+- [Relatório consolidado da execução](BENCH_RA02_STAGE2B1_RUN_2026-11-17.md)
+- [Log serial completo — NODE_A / WROOM](bench-runs/2026-11-17/monitor-node-a-stage2b1.log)
+- [Log serial completo — NODE_B / DevKit](bench-runs/2026-11-17/monitor-node-b-stage2b1.log)
 
 ## Condição para etapa 2B.2
 

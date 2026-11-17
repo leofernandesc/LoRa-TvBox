@@ -38,7 +38,7 @@ static esp_err_t ra02_read_reg(uint8_t reg, uint8_t *value)
     return ret;
 }
 
-/* The only register-write path in stage 2A. No arbitrary writes, RX or TX. */
+/* Safe RegOpMode writes are limited to sleep, standby, and continuous RX. */
 static esp_err_t ra02_write_checked_mode(uint8_t mode)
 {
     if (s_device == NULL) return ESP_ERR_INVALID_STATE;
@@ -91,7 +91,7 @@ void ra02_radio_deinit(void)
     }
 }
 
-/* This milestone contains no register-write function or TX/PA control path. */
+/* SPI setup and initial RegVersion probe; there is no TX/PA control path. */
 esp_err_t ra02_radio_probe(uint8_t *version)
 {
     if (version == NULL) {
@@ -366,10 +366,11 @@ esp_err_t ra02_radio_start_receive(void)
     esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
     if (ret != ESP_OK) return ret;
 
+    /* Treat the transition as possibly active before issuing it. If the
+     * register write reaches the radio but its readback fails, deinit must
+     * still attempt to restore standby before releasing SPI. */
+    s_rx_active = true;
     ret = ra02_write_checked_mode(RA02_SX127X_LORA_RXCONT);
-    if (ret == ESP_OK) {
-        s_rx_active = true;
-    }
     return ret;
 }
 

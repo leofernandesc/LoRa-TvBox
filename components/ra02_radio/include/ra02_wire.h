@@ -10,8 +10,8 @@
 #define RA02_SX127X_REG_DIO_MAPPING1  (0x40u)
 #define RA02_SX127X_VERSION_VALUE     (0x12u)
 
-/* Only permitted RegOpMode writes in stage 2A:
- * low-frequency FSK sleep -> LoRa sleep -> LoRa standby.
+/* Only permitted SX127x mode writes for this RX-only bench stage:
+ * FSK sleep -> LoRa sleep -> LoRa standby, plus continuous LoRa RX.
  * None of these modes enables the transmitter or PA.
  */
 #define RA02_SX127X_FSK_SLEEP   (0x08u)
