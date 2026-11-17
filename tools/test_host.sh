@@ -59,3 +59,12 @@ fi
   "$ROOT/components/link_packet/bench_rf_gate.c" \
   "$ROOT/tests/host/test_bench_rf_gate.c" -o "$BIN"
 "$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -DLTV_BENCH_HOST_TX_SIM_ONLY \
+  -I "$ROOT/components/link_packet/include" -I "$ROOT/components/link_transport/include" \
+  "$ROOT/components/link_packet/link_packet.c" "$ROOT/components/link_packet/bench_tx_plan.c" \
+  "$ROOT/components/link_packet/bench_tx_fsm.c" \
+  "$ROOT/components/link_transport/tx_unavailable.c" "$ROOT/components/link_transport/host_link.c" \
+  "$ROOT/tests/host/test_link_transport.c" -o "$BIN"
+"$BIN"
