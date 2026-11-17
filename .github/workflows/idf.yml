@@ -1,0 +1,38 @@
+name: ESP-IDF dual-node build (RF locked)
+
+on:
+  push:
+    branches: [feature/ra02-esp32-bench]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: node-a
+            defaults: sdkconfig.bench-node-a.defaults
+          - node: node-b
+            defaults: sdkconfig.bench-node-b.defaults
+    steps:
+      - uses: actions/checkout@v4
+      # Uses Espressif's official Docker-based action and pinned IDF image.
+      # Builds only: no serial ports, GPIO, flashing or RF operation in CI.
+      - name: Build and audit ${{ matrix.node }}
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.6
+          target: esp32
+          command: >-
+            idf.py -B build/ci-${{ matrix.node }}
+            -D "SDKCONFIG=$PWD/build/ci-${{ matrix.node }}/sdkconfig"
+            -D "SDKCONFIG_DEFAULTS=$PWD/${{ matrix.defaults }}"
+            -D IDF_TARGET=esp32 build
+            && python3 tools/audit_firmware.py
+            build/ci-${{ matrix.node }} xtensa-esp32-elf-nm
