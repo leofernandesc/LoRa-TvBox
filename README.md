@@ -22,6 +22,8 @@
 
 > **CI das 2B.2F–H:** testes host (13 grupos, incluindo sanitizadores) e builds ESP-IDF v5.5.6 NODE_A/NODE_B com auditoria ELF **PASS**. Não houve gravação, boot em placa ou pacote real nesta revisão. [Relatório e links das execuções](docs/BENCH_RA02_STAGE2B2_FGH_CI_RUN_2026-11-17.md).
 
+> **Próximo protótipo — PING físico manual (preparado, ainda não ensaiado):** duas imagens ESP-IDF independentes, compiladas somente com `CONFIG_LTV_MANUAL_RF_PING=y`, permitem **um único TX por boot, solicitado digitando `PING` no monitor serial**. A imagem normal continua com TX bloqueado. TX físico, RxDone real e enlace bidirecional **ainda não foram observados**. [Compilação, passos A→B/B→A e critérios de PASS](docs/FIRST_PHYSICAL_PING_MANUAL.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

@@ -14,6 +14,7 @@
 #include "ra02_rx_profile.h"
 #include "ra02_rx_frame.h"
 #include "ra02_tx_stage.h"
+#include "ra02_manual_tx.h"
 
 static const char *TAG = "ra02_radio";
 static spi_device_handle_t s_device;
@@ -23,6 +24,7 @@ static bool s_lora_standby;
 static bool s_rx_configured;
 static bool s_rx_active;
 static bool s_tx_fifo_staged;
+static bool s_tx_active;
 
 
 static esp_err_t ra02_read_reg(uint8_t reg, uint8_t *value)
@@ -68,7 +70,7 @@ static esp_err_t ra02_write_checked_mode(uint8_t mode)
 
 void ra02_radio_deinit(void)
 {
-    if (s_rx_active && s_device != NULL) {
+    if ((s_rx_active || s_tx_active) && s_device != NULL) {
         esp_err_t r = ra02_write_checked_mode(RA02_SX127X_LORA_STDBY);
         if (r != ESP_OK) {
             ESP_LOGW(TAG, "Could not leave RX before SPI cleanup: %s", esp_err_to_name(r));
@@ -77,6 +79,7 @@ void ra02_radio_deinit(void)
     s_rx_active = false;
     s_rx_configured = false;
     s_tx_fifo_staged = false;
+    s_tx_active = false;
     s_lora_standby = false;
     s_probe_ok = false;
     if (s_device != NULL) {
@@ -107,6 +110,7 @@ esp_err_t ra02_radio_probe(uint8_t *version)
     s_rx_configured = false;
     s_rx_active = false;
     s_tx_fifo_staged = false;
+    s_tx_active = false;
     if (s_device != NULL || s_bus_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -601,3 +605,96 @@ esp_err_t ra02_radio_stage_tx_fifo(const uint8_t *frame, size_t frame_size,
     *verified_bytes = frame_size;
     return ESP_OK;
 }
+
+#if defined(CONFIG_LTV_MANUAL_RF_PING)
+/* Deliberately bypass the default RX-only whitelist in THIS opt-in build,
+ * for this one exact low-power setting and TxDone DIO mapping only. */
+static esp_err_t ra02_manual_reg_write(uint8_t reg, uint8_t value)
+{
+    if (s_device == NULL) return ESP_ERR_INVALID_STATE;
+    uint8_t tx[2];
+    ra02_wire_make_write(reg, value, tx);
+    spi_transaction_t tr = {0};
+    tr.length = 16;
+    tr.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &tr);
+    if (ret != ESP_OK) return ret;
+    uint8_t check = 0u;
+    ret = ra02_read_reg(reg, &check);
+    if (ret != ESP_OK) return ret;
+    return check == value ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+esp_err_t ra02_radio_manual_tx_begin(void)
+{
+    if (!s_probe_ok || !s_lora_standby || !s_rx_configured ||
+        s_rx_active || s_tx_active || !s_tx_fifo_staged || s_device == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint8_t mode = 0u;
+    uint8_t pa_dac = 0u;
+    esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &mode);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(mode, RA02_SX127X_LORA_STDBY)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    ret = ra02_read_reg(0x4du, &pa_dac); /* RegPaDac */
+    if (ret != ESP_OK) return ret;
+    if (!ra02_manual_tx_is_low_power_config(RA02_MANUAL_TX_PA_CONFIG, pa_dac)) {
+        ESP_LOGE(TAG, "Manual TX refused: RegPaDac=0x%02x", pa_dac);
+        return ESP_ERR_INVALID_STATE;
+    }
+    ret = ra02_manual_reg_write(0x09u, RA02_MANUAL_TX_PA_CONFIG); /* +2 dBm nominal */
+    if (ret != ESP_OK) return ret;
+    ret = ra02_manual_reg_write(0x40u, RA02_MANUAL_TX_DIO0_DONE);
+    if (ret != ESP_OK) return ret;
+    ret = ra02_stage_config_write(0x0du, RA02_TX_STAGE_BASE); /* Rewind after readback */
+    if (ret != ESP_OK) return ret;
+    /* Clear all stale flags BEFORE entering TX: stale TxDone is not completion. */
+    uint8_t tx[2];
+    ra02_wire_make_write(RA02_SX127X_REG_IRQ_FLAGS, 0xffu, tx);
+    spi_transaction_t tr = {0};
+    tr.length = 16;
+    tr.tx_buffer = tx;
+    ret = spi_device_polling_transmit(s_device, &tr);
+    if (ret != ESP_OK) return ret;
+
+    /* Mark as potentially transmitting before the SPI mode write. */
+    s_tx_active = true;
+    ret = ra02_manual_reg_write(RA02_SX127X_REG_OP_MODE, RA02_MANUAL_TX_OP_MODE);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "Manual TX start failed, restoring standby");
+        (void)ra02_radio_manual_tx_stop();
+    }
+    return ret;
+}
+
+esp_err_t ra02_radio_manual_tx_poll(bool *done)
+{
+    if (done == NULL) return ESP_ERR_INVALID_ARG;
+    *done = false;
+    if (!s_tx_active || s_device == NULL) return ESP_ERR_INVALID_STATE;
+    uint8_t flags = 0u;
+    const esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_IRQ_FLAGS, &flags);
+    if (ret == ESP_OK) *done = ra02_manual_tx_irq_done(flags);
+    return ret;
+}
+
+esp_err_t ra02_radio_manual_tx_stop(void)
+{
+    if (!s_lora_standby || s_device == NULL) return ESP_ERR_INVALID_STATE;
+    /* The first action is ALWAYS to leave TX; failures remain visible to caller. */
+    esp_err_t ret = ra02_write_checked_mode(RA02_SX127X_LORA_STDBY);
+    if (ret != ESP_OK) return ret;
+    s_tx_active = false;
+    s_tx_fifo_staged = false;
+    ret = ra02_manual_reg_write(0x40u, 0x00u); /* DIO0 returns to RxDone */
+    if (ret != ESP_OK) return ret;
+    uint8_t tx[2];
+    ra02_wire_make_write(RA02_SX127X_REG_IRQ_FLAGS, 0xffu, tx);
+    spi_transaction_t tr = {0};
+    tr.length = 16;
+    tr.tx_buffer = tx;
+    return spi_device_polling_transmit(s_device, &tr);
+}
+#endif

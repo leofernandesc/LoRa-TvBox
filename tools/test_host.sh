@@ -46,6 +46,12 @@ fi
 "$BIN"
 
 "${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/ra02_radio/include" \
+  "$ROOT/components/ra02_radio/ra02_manual_tx.c" \
+  "$ROOT/tests/host/test_ra02_manual_tx.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
   -DLTV_BENCH_HOST_TX_SIM_ONLY \
   -I "$ROOT/components/link_packet/include" \
   "$ROOT/components/link_packet/link_packet.c" \

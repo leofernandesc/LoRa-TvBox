@@ -18,4 +18,11 @@ assert 'ra02_tx_shadow_' not in result.stdout
 cfg = (build / 'sdkconfig').read_text()
 assert 'CONFIG_IDF_TARGET="esp32"' in cfg
 assert 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"' in cfg
-print(f'PASS: {build}: esp32/4MB; no host simulation macro or symbols')
+manual = 'CONFIG_LTV_MANUAL_RF_PING=y' in cfg
+if manual:
+    assert 'ra02_radio_manual_tx_begin' in result.stdout
+    assert 'ra02_radio_manual_tx_stop' in result.stdout
+else:
+    assert 'ra02_radio_manual_tx_begin' not in result.stdout
+    assert 'ra02_radio_manual_tx_stop' not in result.stdout
+print(f'PASS: {build}: esp32/4MB; manual_RF={manual}; no host simulation symbols')

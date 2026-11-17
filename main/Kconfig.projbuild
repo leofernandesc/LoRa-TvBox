@@ -1,10 +1,8 @@
-menu "LoRa-TvBox: RA-02 bench (no RF transmissions)"
+menu "LoRa-TvBox: RA-02 bench"
 
     choice LTV_ROLE
         prompt "Bench node role"
         default LTV_ROLE_NODE_A
-        help
-            Role is used only to label logs in this first milestone.
         config LTV_ROLE_NODE_A
             bool "Node A"
         config LTV_ROLE_NODE_B
@@ -12,12 +10,9 @@ menu "LoRa-TvBox: RA-02 bench (no RF transmissions)"
     endchoice
 
     config LTV_NODE_ID
-        int "Logical node ID (must be unique per physical board)"
+        int "Logical node ID"
         default 1
         range 1 65535
-        help
-            Set different IDs for the two boards (example: 1 and 2).
-            Does not authenticate a node or persist a sequence counter yet.
 
     config LTV_RA02_SCK_GPIO
         int "RA-02 SPI SCK GPIO"
@@ -45,13 +40,24 @@ menu "LoRa-TvBox: RA-02 bench (no RF transmissions)"
         range 0 33
 
     config LTV_RA02_DIO0_GPIO
-        int "RA-02 DIO0 GPIO (input; reserved for later RX)"
+        int "RA-02 DIO0 GPIO"
         default 26
         range 0 39
 
     config LTV_RA02_SPI_CLOCK_HZ
-        int "RA-02 SPI clock in Hz (diagnostic only)"
+        int "RA-02 SPI clock in Hz"
         default 1000000
         range 100000 4000000
+
+    config LTV_MANUAL_RF_PING
+        bool "EXPERIMENTAL: manual one-shot RF PING via UART0"
+        default n
+        help
+            Explicit opt-in ONLY for the first supervised prototype link test.
+            The regular firmware remains RX-only / RF TX locked.
+            When enabled, a PING command typed over UART0 is required for each
+            single 15-byte frame; startup never transmits automatically.
+            Approximate PA_BOOST conducted power is +2 dBm (not EIRP).
+            Operation is conditional on a suitable antenna and RF rules.
 
 endmenu

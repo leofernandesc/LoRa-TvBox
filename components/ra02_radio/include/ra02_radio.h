@@ -55,6 +55,15 @@ esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
 esp_err_t ra02_radio_stage_tx_fifo(const uint8_t *frame, size_t frame_size,
                                    size_t *verified_bytes);
 
+/* Compiled only for CONFIG_LTV_MANUAL_RF_PING=y, never in default images.
+ * A physical TX is possible ONLY after explicit UART command in the manual
+ * application and validated standby TX FIFO staging. One frame per call. */
+#if defined(CONFIG_LTV_MANUAL_RF_PING)
+esp_err_t ra02_radio_manual_tx_begin(void);
+esp_err_t ra02_radio_manual_tx_poll(bool *done);
+esp_err_t ra02_radio_manual_tx_stop(void);
+#endif
+
 /* Release SPI resources. LoRa standby is not a TX mode. */
 void ra02_radio_deinit(void);
 

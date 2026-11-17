@@ -1,4 +1,4 @@
-name: ESP-IDF dual-node build (RF locked)
+name: ESP-IDF dual-node build (default locked + optional manual RF)
 
 on:
   push:
@@ -34,10 +34,13 @@ jobs:
             defaults: sdkconfig.bench-node-a.defaults
           - node: node-b
             defaults: sdkconfig.bench-node-b.defaults
+          - node: node-a-manual
+            defaults: sdkconfig.bench-node-a-manual.defaults
+          - node: node-b-manual
+            defaults: sdkconfig.bench-node-b-manual.defaults
     steps:
       - uses: actions/checkout@v4
-      # Uses Espressif's official Docker-based action and pinned IDF image.
-      # Builds only: no serial ports, GPIO, flashing or RF operation in CI.
+      # Compilation only; CI has no RF, antenna, serial port, or flashing.
       - name: Build and audit ${{ matrix.node }}
         uses: espressif/esp-idf-ci-action@v1
         with:

@@ -16,10 +16,21 @@
 #include "bench_tx_fsm.h"
 #include "bench_rf_gate.h"
 
+#if !defined(CONFIG_LTV_MANUAL_RF_PING)
 static const char *TAG = "ltv_bench";
+#endif
+
+#if defined(CONFIG_LTV_MANUAL_RF_PING)
+void ltv_manual_ping_run(void);
+#endif
 
 void app_main(void)
 {
+#if defined(CONFIG_LTV_MANUAL_RF_PING)
+    /* Independent, explicitly opted-in image: no dry-run loop and no TX at boot. */
+    ltv_manual_ping_run();
+    return;
+#else
 #if defined(CONFIG_LTV_ROLE_NODE_B)
     const char *role = "NODE_B";
     const uint16_t peer_id = 1u;
@@ -222,4 +233,5 @@ void app_main(void)
              link_rx.bad_lengths, link_rx.malformed, link_rx.unexpected_peer,
              link_rx.timeouts, radio_error ? 1 : 0);
     ra02_radio_deinit();
+#endif
 }
