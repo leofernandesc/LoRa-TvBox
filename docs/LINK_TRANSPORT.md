@@ -52,6 +52,10 @@ quadros longos, truncados, versão inválida, duplicata e sequência fora de ord
 O backend `host_link.c` e sua simulação A↔B permanecem independentes deste
 ingresso de produção. O bloqueio RF permanece inalterado.
 
+O [dossiê 2B.2H](BENCH_RA02_STAGE2B2H_LAB_QUALIFICATION.md) documenta o
+que deve ser medido/revisado antes do primeiro PING físico; nenhum gate foi
+aprovado nesta entrega.
+
 Limite experimental: sequência reinicia em 1 após reset explícito dos nós lógicos;
 não é identidade DTN persistente nem proteção anti-replay. O tracker preservado
 rejeita sequências antigas; reset de ambos é necessário para novo ensaio isolado.

@@ -18,6 +18,8 @@
 
 > **Etapa 2B.2G (sequência TX modelada, sem hardware):** backend de simulação do SX1278 exercita FIFO/IRQ/TxDone/standby e falhas de recuperação, excluído do firmware. **Não é driver de transmissão RF**; TX embarcado permanece indisponível. [Especificação](docs/BENCH_RA02_STAGE2B2G_TX_SHADOW.md).
 
+> **Etapa 2B.2H (dossiê de laboratório):** registro das pendências de hardware, instrumentação, segurança, conformidade, gates cumulativos e formulário futuro do primeiro PING. **G1–G5 bloqueados; nenhuma transmissão autorizada ou executada.** [Dossiê de qualificação](docs/BENCH_RA02_STAGE2B2H_LAB_QUALIFICATION.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.
