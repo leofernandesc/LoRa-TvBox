@@ -16,6 +16,10 @@ A Etapa 2B.1 foi compilada com ESP-IDF v5.5.6, gravada e observada nos dois nós
 
 As duas antenas originais que vieram com os módulos RA-02 serão usadas nos testes, conforme confirmação do responsável. Ganho nominal e potência EIRP do conjunto ainda não foram medidos; a transmissão requer revisão das condições do Ato 14.448/2017 da Anatel, incluindo o limite de 10 mW EIRP para 433–435 MHz.
 
+## Etapa 2B.2 — pré-TX
+
+A Etapa 2B.1 foi validada em 17/11/2026 nos dois ESP32, com `RegVersion=0x12`, `RegOpMode=0x8D` durante RX e retorno a standby. Antes de irradiar RF, consultar a [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md). O código de enlace e RX com payload será o próximo incremento; TX continuará desabilitado por padrão até a liberação técnica.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |
