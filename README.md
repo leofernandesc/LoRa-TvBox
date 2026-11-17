@@ -2,7 +2,9 @@
 
 > **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A e 2B.1 foram compiladas, gravadas e validadas nos dois nós: ambos leram `RegVersion=0x12`, entraram em RX contínuo e retornaram a LoRa standby, sem transmissão RF. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório da Etapa 2A](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md) e o [relatório da Etapa 2B.1](docs/BENCH_RA02_STAGE2B1_RUN_2026-11-17.md) antes da ligação física. A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
-> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico e recepção LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
+> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
+
+> **Novo incremento (Etapa 2B.2A):** leitura real de FIFO RX, validação de pacotes experimentais e contadores de RSSI/SNR/CRC. Código publicado para compilação e ensaio; **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md).
 
 ## Documento principal
 

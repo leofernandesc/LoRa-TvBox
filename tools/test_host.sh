@@ -15,3 +15,15 @@ trap 'rm -f "$BIN"' EXIT
   "$ROOT/components/ra02_radio/ra02_rx_profile.c" \
   "$ROOT/tests/host/test_ra02_rx_profile.c" -o "$BIN"
 "$BIN"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/tests/host/test_link_packet.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/ra02_radio/include" \
+  "$ROOT/components/ra02_radio/ra02_rx_frame.c" \
+  "$ROOT/tests/host/test_ra02_rx_frame.c" -o "$BIN"
+"$BIN"

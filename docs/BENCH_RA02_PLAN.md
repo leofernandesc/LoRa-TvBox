@@ -20,6 +20,12 @@ As duas antenas originais que vieram com os módulos RA-02 serão usadas nos tes
 
 A Etapa 2B.1 foi validada em 17/11/2026 nos dois ESP32, com `RegVersion=0x12`, `RegOpMode=0x8D` durante RX e retorno a standby. Antes de irradiar RF, consultar a [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md). O código de enlace e RX com payload será o próximo incremento; TX continuará desabilitado por padrão até a liberação técnica.
 
+## Etapa 2B.2A — recepção de frames (sem TX)
+
+A Etapa 2B.1 foi validada nos dois nós. O novo [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementa leitura de IRQ/FIFO e extração de RSSI/SNR, além de codec experimental independente de hardware. A aplicação observa uma janela de RX de 10 segundos, sem transmitir. **A compilação ESP-IDF e os testes físicos desta nova versão permanecem pendentes**. Em ausência de transmissor, zero quadros aceitos é o resultado esperado.
+
+A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória antes de qualquer teste irradiado.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |

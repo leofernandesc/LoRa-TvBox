@@ -1,7 +1,9 @@
 #ifndef RA02_RADIO_H
 #define RA02_RADIO_H
 
+#include <stddef.h>
 #include <stdint.h>
+#include "ra02_rx_frame.h"
 #include "esp_err.h"
 
 typedef struct {
@@ -30,6 +32,20 @@ esp_err_t ra02_radio_read_status(ra02_radio_status_t *status);
 esp_err_t ra02_radio_prepare_receive(uint32_t *center_hz);
 esp_err_t ra02_radio_start_receive(void);
 esp_err_t ra02_radio_stop_receive(void);
+
+/* Poll one RX event; only RxDone without CRC error reads the FIFO.
+ * No TX path. Return error on SPI failure or unexpected TX IRQ.
+ */
+typedef struct {
+    ra02_rx_kind_t kind;
+    uint8_t irq;
+    uint8_t length;
+    int16_t snr_q4;
+    int16_t rssi_q4;
+} ra02_radio_rx_event_t;
+
+esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
+                                ra02_radio_rx_event_t *event);
 
 /* Release SPI resources. LoRa standby is not a TX mode. */
 void ra02_radio_deinit(void);

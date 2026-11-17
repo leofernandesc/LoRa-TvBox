@@ -12,6 +12,7 @@
 #include "sdkconfig.h"
 #include "ra02_wire.h"
 #include "ra02_rx_profile.h"
+#include "ra02_rx_frame.h"
 
 static const char *TAG = "ra02_radio";
 static spi_device_handle_t s_device;
@@ -157,7 +158,7 @@ esp_err_t ra02_radio_probe(uint8_t *version)
         .sclk_io_num = CONFIG_LTV_RA02_SCK_GPIO,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = 4
+        .max_transfer_sz = 24
     };
     ret = spi_bus_initialize(SPI2_HOST, &bus_config, SPI_DMA_DISABLED);
     if (ret != ESP_OK) {
@@ -384,4 +385,113 @@ esp_err_t ra02_radio_stop_receive(void)
         s_rx_active = false;
     }
     return ret;
+}
+
+/* Poll SX127x RX IRQ and, for CRC-valid frames, read the exact FIFO length.
+ * Never writes PA, TX FIFO, TX base, or a TX operating mode.
+ * Called from a single task only; interrupt-driven RX is a later stage.
+ */
+static esp_err_t ra02_clear_rx_irq(uint8_t flags)
+{
+    const uint8_t allowed = 0xf0u; /* RxTimeout, RxDone, CRC error, ValidHeader */
+    const uint8_t mask = (uint8_t)(flags & allowed);
+    if (!s_rx_active || s_device == NULL) return ESP_ERR_INVALID_STATE;
+    if (mask == 0u) return ESP_OK;
+    uint8_t tx[2];
+    ra02_wire_make_write(RA02_SX127X_REG_IRQ_FLAGS, mask, tx);
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    return spi_device_polling_transmit(s_device, &trans);
+}
+
+static esp_err_t ra02_set_rx_fifo_pointer(uint8_t address)
+{
+    if (!s_rx_active || s_device == NULL) return ESP_ERR_INVALID_STATE;
+    uint8_t tx[2];
+    ra02_wire_make_write(0x0du, address, tx); /* RegFifoAddrPtr only */
+    spi_transaction_t trans = {0};
+    trans.length = 16;
+    trans.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+    if (ret != ESP_OK) return ret;
+    uint8_t observed = 0;
+    ret = ra02_read_reg(0x0du, &observed);
+    if (ret != ESP_OK) return ret;
+    return observed == address ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+static esp_err_t ra02_fifo_read_bytes(uint8_t *buffer, size_t length)
+{
+    if (!s_rx_active || s_device == NULL || buffer == NULL ||
+        length == 0u || length > RA02_RX_FRAME_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t offset = 0; offset < length;) {
+        const size_t remaining = length - offset;
+        const size_t chunk = remaining > 16u ? 16u : remaining;
+        /* Max transaction is 17 bytes, no DMA or heap allocation. Each read
+         * advances SX127x's internal FIFO address across SPI transactions. */
+        uint8_t tx[17] = {0};
+        uint8_t rx[17] = {0};
+        tx[0] = 0x00u; /* RegFifo, read bit cleared */
+        spi_transaction_t trans = {0};
+        trans.length = (chunk + 1u) * 8u;
+        trans.tx_buffer = tx;
+        trans.rx_buffer = rx;
+        esp_err_t ret = spi_device_polling_transmit(s_device, &trans);
+        if (ret != ESP_OK) return ret;
+        memcpy(buffer + offset, rx + 1u, chunk);
+        offset += chunk;
+    }
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
+                                ra02_radio_rx_event_t *event)
+{
+    if (event == NULL || buffer == NULL || capacity == 0u ||
+        capacity > RA02_RX_FRAME_MAX) return ESP_ERR_INVALID_ARG;
+    memset(event, 0, sizeof(*event));
+    event->kind = RA02_RX_NO_EVENT;
+    if (!s_probe_ok || !s_rx_active || s_device == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint8_t irq = 0;
+    esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_IRQ_FLAGS, &irq);
+    if (ret != ESP_OK) return ret;
+    event->irq = irq;
+    if ((irq & 0x08u) != 0u) { /* Unexpected TxDone in an RX-only build */
+        ESP_LOGE(TAG, "Unexpected TxDone IRQ in RX-only firmware: 0x%02x", irq);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if ((irq & (RA02_RX_IRQ_DONE | RA02_RX_IRQ_CRC_ERROR |
+                RA02_RX_IRQ_TIMEOUT)) == 0u) return ESP_OK;
+
+    uint8_t payload_length = 0;
+    if ((irq & RA02_RX_IRQ_DONE) != 0u &&
+        (irq & RA02_RX_IRQ_CRC_ERROR) == 0u) {
+        ret = ra02_read_reg(0x13u, &payload_length); /* RegRxNbBytes */
+        if (ret != ESP_OK) return ret;
+    }
+    event->kind = ra02_rx_classify(irq, payload_length, capacity);
+    if (event->kind != RA02_RX_FRAME) {
+        return ra02_clear_rx_irq(irq);
+    }
+
+    uint8_t fifo_addr = 0, raw_snr = 0, raw_rssi = 0;
+    ret = ra02_read_reg(0x10u, &fifo_addr); /* RegFifoRxCurrentAddr */
+    if (ret != ESP_OK) return ret;
+    ret = ra02_read_reg(0x19u, &raw_snr);  /* RegPktSnrValue */
+    if (ret != ESP_OK) return ret;
+    ret = ra02_read_reg(0x1au, &raw_rssi); /* RegPktRssiValue */
+    if (ret != ESP_OK) return ret;
+    ret = ra02_set_rx_fifo_pointer(fifo_addr);
+    if (ret != ESP_OK) return ret;
+    ret = ra02_fifo_read_bytes(buffer, payload_length);
+    if (ret != ESP_OK) return ret;
+    event->length = payload_length;
+    event->snr_q4 = ra02_rx_snr_q4(raw_snr);
+    event->rssi_q4 = ra02_rx_rssi_q4(raw_rssi, raw_snr);
+    return ra02_clear_rx_irq(irq);
 }
