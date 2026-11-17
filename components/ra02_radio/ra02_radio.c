@@ -13,6 +13,7 @@
 #include "ra02_wire.h"
 #include "ra02_rx_profile.h"
 #include "ra02_rx_frame.h"
+#include "ra02_tx_stage.h"
 
 static const char *TAG = "ra02_radio";
 static spi_device_handle_t s_device;
@@ -21,6 +22,7 @@ static bool s_probe_ok;
 static bool s_lora_standby;
 static bool s_rx_configured;
 static bool s_rx_active;
+static bool s_tx_fifo_staged;
 
 
 static esp_err_t ra02_read_reg(uint8_t reg, uint8_t *value)
@@ -74,6 +76,7 @@ void ra02_radio_deinit(void)
     }
     s_rx_active = false;
     s_rx_configured = false;
+    s_tx_fifo_staged = false;
     s_lora_standby = false;
     s_probe_ok = false;
     if (s_device != NULL) {
@@ -103,6 +106,7 @@ esp_err_t ra02_radio_probe(uint8_t *version)
     s_lora_standby = false;
     s_rx_configured = false;
     s_rx_active = false;
+    s_tx_fifo_staged = false;
     if (s_device != NULL || s_bus_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -494,4 +498,106 @@ esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
     event->snr_q4 = ra02_rx_snr_q4(raw_snr);
     event->rssi_q4 = ra02_rx_rssi_q4(raw_rssi, raw_snr);
     return ra02_clear_rx_irq(irq);
+}
+
+/* Stage one test frame into TX FIFO, then verify by SPI readback.
+ * PA and RegOpMode are NEVER written; this cannot transmit RF.
+ */
+static esp_err_t ra02_stage_config_write(uint8_t reg, uint8_t value)
+{
+    if (s_device == NULL || s_rx_active ||
+        !ra02_tx_stage_config_write_allowed(reg, value)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint8_t tx[2] = {0};
+    ra02_wire_make_write(reg, value, tx);
+    spi_transaction_t tr = {0};
+    tr.length = 16;
+    tr.tx_buffer = tx;
+    esp_err_t ret = spi_device_polling_transmit(s_device, &tr);
+    if (ret != ESP_OK) return ret;
+    uint8_t observed = 0;
+    ret = ra02_read_reg(reg, &observed);
+    if (ret != ESP_OK) return ret;
+    if (observed != value) {
+        ESP_LOGE(TAG, "FIFO staging config mismatch reg=0x%02x write=0x%02x read=0x%02x",
+                 reg, value, observed);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
+}
+
+esp_err_t ra02_radio_stage_tx_fifo(const uint8_t *frame, size_t frame_size,
+                                   size_t *verified_bytes)
+{
+    if (verified_bytes == NULL || frame == NULL ||
+        frame_size < RA02_TX_STAGE_MIN_BYTES ||
+        frame_size > RA02_TX_STAGE_MAX_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *verified_bytes = 0u;
+    if (!s_probe_ok || !s_lora_standby || !s_rx_configured ||
+        s_rx_active || s_device == NULL || s_tx_fifo_staged) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint8_t mode = 0u;
+    esp_err_t ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &mode);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(mode, RA02_SX127X_LORA_STDBY)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    /* RX base remains 0x00; TX staging area begins at 0x80. */
+    ret = ra02_stage_config_write(0x0eu, RA02_TX_STAGE_BASE);
+    if (ret != ESP_OK) return ret;
+    ret = ra02_stage_config_write(0x0du, RA02_TX_STAGE_BASE);
+    if (ret != ESP_OK) return ret;
+
+    for (size_t pos = 0u; pos < frame_size;) {
+        uint8_t tx[RA02_TX_STAGE_SPI_BYTES] = {0};
+        const size_t n = ra02_tx_stage_write_burst(frame, frame_size, pos, tx);
+        if (n < 2u || n > sizeof(tx)) return ESP_ERR_INVALID_ARG;
+        spi_transaction_t tr = {0};
+        tr.length = n * 8u;
+        tr.tx_buffer = tx;
+        ret = spi_device_polling_transmit(s_device, &tr);
+        if (ret != ESP_OK) return ret;
+        pos += n - 1u;
+    }
+
+    /* Rewind FIFO pointer, check the physical FIFO contents chunk by chunk. */
+    ret = ra02_stage_config_write(0x0du, RA02_TX_STAGE_BASE);
+    if (ret != ESP_OK) return ret;
+    for (size_t pos = 0u; pos < frame_size;) {
+        const size_t remaining = frame_size - pos;
+        const size_t n = remaining > RA02_TX_STAGE_CHUNK_BYTES ?
+                         RA02_TX_STAGE_CHUNK_BYTES : remaining;
+        uint8_t tx[RA02_TX_STAGE_SPI_BYTES] = {0};
+        uint8_t rx[RA02_TX_STAGE_SPI_BYTES] = {0};
+        tx[0] = 0x00u; /* RegFifo read: SPI write bit = 0 */
+        spi_transaction_t tr = {0};
+        tr.length = (n + 1u) * 8u;
+        tr.tx_buffer = tx;
+        tr.rx_buffer = rx;
+        ret = spi_device_polling_transmit(s_device, &tr);
+        if (ret != ESP_OK) return ret;
+        if (memcmp(rx + 1u, frame + pos, n) != 0) {
+            ESP_LOGE(TAG, "TX FIFO readback mismatch at offset %u", (unsigned)pos);
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+        pos += n;
+    }
+
+    /* Payload length is committed only after byte-for-byte verification. */
+    ret = ra02_stage_config_write(0x22u, (uint8_t)frame_size);
+    if (ret != ESP_OK) return ret;
+    ret = ra02_read_reg(RA02_SX127X_REG_OP_MODE, &mode);
+    if (ret != ESP_OK) return ret;
+    if (!ra02_wire_matches_mode(mode, RA02_SX127X_LORA_STDBY)) {
+        ESP_LOGE(TAG, "Unexpected mode after FIFO staging: 0x%02x", mode);
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_tx_fifo_staged = true;
+    *verified_bytes = frame_size;
+    return ESP_OK;
 }

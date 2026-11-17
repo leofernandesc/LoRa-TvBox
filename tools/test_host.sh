@@ -34,3 +34,9 @@ trap 'rm -f "$BIN"' EXIT
   "$ROOT/components/link_packet/bench_tx_plan.c" \
   "$ROOT/tests/host/test_bench_tx_plan.c" -o "$BIN"
 "$BIN"
+
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/ra02_radio/include" \
+  "$ROOT/components/ra02_radio/ra02_tx_stage.c" \
+  "$ROOT/tests/host/test_ra02_tx_stage.c" -o "$BIN"
+"$BIN"

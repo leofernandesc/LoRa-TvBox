@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ra02_rx_frame.h"
+#include "ra02_tx_stage.h"
 #include "esp_err.h"
 
 typedef struct {
@@ -27,7 +28,8 @@ esp_err_t ra02_radio_read_status(ra02_radio_status_t *status);
 
 /* RX-only modem configuration: 433.920 MHz, BW125, SF7, CR4/5,
  * explicit header, CRC, 8-symbol preamble, public sync word.
- * No TX/PA/FIFO transmit APIs exist in this module.
+ * No RF TX or PA control API exists. TX FIFO staging is a separate
+ * non-transmitting, standby-only diagnostic.
  */
 esp_err_t ra02_radio_prepare_receive(uint32_t *center_hz);
 esp_err_t ra02_radio_start_receive(void);
@@ -46,6 +48,12 @@ typedef struct {
 
 esp_err_t ra02_radio_poll_frame(uint8_t *buffer, size_t capacity,
                                 ra02_radio_rx_event_t *event);
+
+/* Write a single experimental frame to the TX FIFO and verify by SPI.
+ * Requires RX stopped and LoRa standby. NEVER enables RF transmission.
+ */
+esp_err_t ra02_radio_stage_tx_fifo(const uint8_t *frame, size_t frame_size,
+                                   size_t *verified_bytes);
 
 /* Release SPI resources. LoRa standby is not a TX mode. */
 void ra02_radio_deinit(void);

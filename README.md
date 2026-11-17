@@ -8,6 +8,8 @@
 
 > **Etapa 2B.2B validada em bancada:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados; builds e janela RX concluídos nos dois nós. **O firmware não transmite e não houve ensaio de enlace.** [Especificação e resultado do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
 
+> **Etapa 2B.2C (nova, aguardando teste em hardware):** escrita limitada e verificação byte a byte da FIFO de TX por SPI, sem transmissão RF. [Especificação](docs/BENCH_RA02_STAGE2B2C_TX_FIFO_STAGING.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

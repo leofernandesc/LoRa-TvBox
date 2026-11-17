@@ -23,10 +23,10 @@ void app_main(void)
     const char *role = "NODE_A";
     const uint16_t peer_id = 2u;
 #endif
-    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2B (RX + offline TX plan)");
+    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2C (physical TX FIFO SPI readback, RF off)");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d, expected_peer=%u",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID, (unsigned)peer_id);
-    ESP_LOGW(TAG, "TX DISABLED: link frame encoder is host-testable; no TX/PA firmware API");
+    ESP_LOGW(TAG, "RF TX DISABLED: TX FIFO staging only; no PA or TX mode");
     /* Encode a sample transmission entirely in memory; no radio TX API exists.
      * The RF gate remains closed even though packet bytes and nominal airtime
      * can be prepared deterministically. */
@@ -148,6 +148,22 @@ void app_main(void)
         radio_error = true;
     } else {
         ESP_LOGI(TAG, "RX stopped: LoRa standby restored");
+    }
+    /* Exercise the FIFO after RX has stopped, still in LoRa standby.
+     * This only performs SPI FIFO writes/reads; no RF emission. */
+    if (ret == ESP_OK && dry_run_length != 0u) {
+        size_t verified = 0u;
+        const esp_err_t stage = ra02_radio_stage_tx_fifo(
+            dry_run_frame, dry_run_length, &verified);
+        if (stage == ESP_OK) {
+            ESP_LOGI(TAG, "TX FIFO STAGED (NO RF): bytes=%u readback=PASS standby=0x89",
+                     (unsigned)verified);
+        } else {
+            ESP_LOGE(TAG, "TX FIFO STAGING FAILED: %s", esp_err_to_name(stage));
+            radio_error = true;
+        }
+    } else {
+        ESP_LOGW(TAG, "TX FIFO staging skipped: RX not stopped or frame unavailable");
     }
     ESP_LOGI(TAG, "RX summary: accepted=%" PRIu32 " duplicate_or_old=%" PRIu32
              " skipped_estimate=%" PRIu32 " CRC_fail=%" PRIu32
