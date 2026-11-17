@@ -12,7 +12,11 @@ static const char *TAG = "ltv_bench";
 
 void app_main(void)
 {
-    const char *role = CONFIG_LTV_ROLE_NODE_A ? "NODE_A" : "NODE_B";
+#if defined(CONFIG_LTV_ROLE_NODE_B)
+    const char *role = "NODE_B";
+#else
+    const char *role = "NODE_A";
+#endif
     ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 1");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID);

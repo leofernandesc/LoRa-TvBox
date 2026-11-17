@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Objetivo:** desenvolver e verificar o transporte LoRa em hardware disponível sem alterar a arquitetura final Heltec V4/SX1262.  
-**Estado:** etapa 1 implementada como diagnóstico SPI; ainda sem build ESP-IDF ou ensaio de placa neste ambiente.
+**Estado:** etapa 1 compilada e gravada nos dois ESP32 em 17/11/2026. O DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`; o WROOM-32D (NODE_A/ID 1) inicializou, mas leu `0x00` em duas sondagens. Veja o [relatório da execução](BENCH_RA02_RUN_2026-11-17.md) e os [logs completos de inicialização](bench-runs/2026-11-17/).
 
 ## Hardware e conexões propostas
 
@@ -25,7 +25,7 @@
 
 | Etapa | Implementação | Critério de aceite |
 |---|---|---|
-| 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Teste host OK; em placa, resposta 0x12 para ambos os módulos |
+| 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM pendente de correção após resposta `0x00` |
 | 2 — Comunicação física | Perfil RF legal e compatível, inicialização LoRa, TX/RX com CRC e métricas | A ↔ B com payload conhecido, RSSI/SNR, testes de perda |
 | 3 — Descoberta | Beacons, papel e identificação, sessão única, backoff | Encontrar vizinho e alternar turnos |
 | 4 — DTN | Modelo de registros, ordenação recente→antigo, buffer e mock de datalogger | Duplicatas, snapshots e interrupções testados |
@@ -35,17 +35,31 @@
 
 ## Compilação e verificação da etapa 1
 
-Com ESP-IDF **v5.5.6** instalado/ativado:
+Use ESP-IDF **v5.5.6** e os perfis versionados `sdkconfig.bench-node-a.defaults` e `sdkconfig.bench-node-b.defaults`. Eles evitam compartilhar `sdkconfig` entre papéis e registram os GPIOs desta bancada, SPI a 1 MHz e flash de 4 MB (capacidade verificada nas duas placas):
 
 ```bash
-idf.py --version            # confirmar v5.5.6
-idf.py set-target esp32
-idf.py menuconfig            # LoRa-TvBox: RA-02 bench
-idf.py build
-idf.py -p /dev/ttyUSB0 flash monitor   # somente após autorização e revisão da ligação
+export IDF_PATH="$HOME/.espressif/v5.5.6/esp-idf"
+export IDF_TOOLS_PATH="$HOME/.espressif/lora-v5.5.6"
+source "$IDF_PATH/export.sh"
+idf.py --version
+./tools/test_host.sh
+
+mkdir -p build/ra02-node-a build/ra02-node-b
+SDKCONFIG="$PWD/build/ra02-node-a/sdkconfig" \
+SDKCONFIG_DEFAULTS="$PWD/sdkconfig.bench-node-a.defaults" IDF_TARGET=esp32 \
+  idf.py -B build/ra02-node-a -D "SDKCONFIG=$PWD/build/ra02-node-a/sdkconfig" \
+  -D "SDKCONFIG_DEFAULTS=$PWD/sdkconfig.bench-node-a.defaults" -D IDF_TARGET=esp32 build
+SDKCONFIG="$PWD/build/ra02-node-b/sdkconfig" \
+SDKCONFIG_DEFAULTS="$PWD/sdkconfig.bench-node-b.defaults" IDF_TARGET=esp32 \
+  idf.py -B build/ra02-node-b -D "SDKCONFIG=$PWD/build/ra02-node-b/sdkconfig" \
+  -D "SDKCONFIG_DEFAULTS=$PWD/sdkconfig.bench-node-b.defaults" -D IDF_TARGET=esp32 build
+
+# Substitua pela porta identificada da placa; não escolha ttyUSBx por suposição.
+idf.py -B build/ra02-node-b -p PORTA_DEVKIT -b 115200 flash
+idf.py -B build/ra02-node-b -p PORTA_DEVKIT -b 115200 monitor
 ```
 
-Ajustar a porta serial real de cada placa. Em `menuconfig`, escolher `NODE_A` / `NODE_B`, `node_id` **distintos** (por exemplo 1 e 2) e GPIOs conforme a ligação. Para compilar duas configurações isoladas, gerar `sdkconfig`/diretórios de build separados, ou fazer cada build em cópias de trabalho diferentes. Não usar dois `sdkconfig` distintos sobre o mesmo diretório de build.
+Também é possível selecionar as mesmas opções por `menuconfig`, mas deve-se manter um diretório de build e um `sdkconfig` separado por placa. Em Linux, prefira `/dev/serial/by-path/`; adaptadores com IDs USB duplicados podem tornar `/dev/serial/by-id/` ambíguo. Confirme a placa e a porta antes da gravação.
 
 Teste host independente do SDK:
 
@@ -54,6 +68,13 @@ Teste host independente do SDK:
 ```
 
 Logs esperados: `TX DISABLED` seguido por `RegVersion(0x42)=0x12` em caso de SPI funcional. `0x00`, `0xFF` ou outro valor resulta em falha explícita. Não executar transmissão RF antes de verificar antenas, conectores, faixa permitida e potência de acordo com regulamentação brasileira e ambiente de ensaio.
+
+## Execução física de 17/11/2026
+
+- NODE_B/ID 2 no ESP32 DevKit V1: gravação e boot concluídos; RA-02 respondeu `0x12`.
+- NODE_A/ID 1 no ESP32-WROOM-32D: gravação e boot concluídos; RA-02 respondeu `0x00` em duas sondagens, portanto a ligação do rádio neste nó ainda precisa ser verificada.
+- TX permaneceu desabilitado nos dois firmwares. Não houve ensaio de comunicação RF entre os nós.
+- [Relatório com ambiente, comandos e limites](BENCH_RA02_RUN_2026-11-17.md); [capturas de inicialização](bench-runs/2026-11-17/).
 
 ## Referências técnicas
 
