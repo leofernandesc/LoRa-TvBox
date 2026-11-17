@@ -20,6 +20,8 @@
 
 > **Etapa 2B.2H (dossiê de laboratório):** registro das pendências de hardware, instrumentação, segurança, conformidade, gates cumulativos e formulário futuro do primeiro PING. **G1–G5 bloqueados; nenhuma transmissão autorizada ou executada.** [Dossiê de qualificação](docs/BENCH_RA02_STAGE2B2H_LAB_QUALIFICATION.md).
 
+> **CI das 2B.2F–H:** testes host (13 grupos, incluindo sanitizadores) e builds ESP-IDF v5.5.6 NODE_A/NODE_B com auditoria ELF **PASS**. Não houve gravação, boot em placa ou pacote real nesta revisão. [Relatório e links das execuções](docs/BENCH_RA02_STAGE2B2_FGH_CI_RUN_2026-11-17.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

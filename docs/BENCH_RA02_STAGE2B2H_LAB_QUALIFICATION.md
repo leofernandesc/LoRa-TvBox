@@ -8,10 +8,10 @@ autorização de transmissão nem evidência de ensaio realizado.
 
 | Bloco | Comprovado | Ainda não validado |
 |---|---|---|
-| NODE_A/WROOM ID 1 | SPI, RX 10 s, standby e readback FIFO TX (2B.2D) | FIFO RX física com pacote real; novos builds |
-| NODE_B/DevKit ID 2 | SPI, RX 10 s, standby e readback FIFO TX (2B.2D) | FIFO RX física com pacote real; novos builds |
+| NODE_A/WROOM ID 1 | SPI, RX 10 s, standby e readback FIFO TX (2B.2D); novo build/ELF CI PASS | FIFO RX física com pacote real; boot da versão atual |
+| NODE_B/DevKit ID 2 | SPI, RX 10 s, standby e readback FIFO TX (2B.2D); novo build/ELF CI PASS | FIFO RX física com pacote real; boot da versão atual |
 | 2B.2E | Verificador RF fail-closed, host/build offline | Evidências e enquadramento RF reais |
-| 2B.2F | Ingresso RX→transporte e 12 testes host | Build/boot ESP32 e recepção real |
+| 2B.2F | Ingresso RX→transporte, testes host e builds CI | Boot ESP32 e recepção real |
 | 2B.2G | Simulação host da sequência SX1278, 13 testes host | Driver TX físico, PA, TxDone real |
 | Enlace | A↔B simulado com falhas determinísticas | A↔B RF em ambos os sentidos |
 
@@ -72,7 +72,7 @@ identificadas ficam excluídas.
 
 | Gate | Condição de aprovação | Estado |
 |---|---|---|
-| G0 — software | Host/sanitizadores; ESP-IDF 5.5.6, builds independentes, auditoria ELF | PARCIAL: host PASS; builds novos pendentes |
+| G0 — software | Host/sanitizadores; ESP-IDF 5.5.6, builds independentes, auditoria ELF | **PASS em CI**; sem boot em placa |
 | G1 — montagem | Fotos, antenas, conectores, caminho PA, fonte | BLOQUEADO |
 | G2 — conformidade | Enquadramento, local e autorização | BLOQUEADO |
 | G3 — RF/instrumentos | Calibração, potência, emissões, EIRP, proteção | BLOQUEADO |
@@ -82,6 +82,12 @@ identificadas ficam excluídas.
 
 G1–G5 são cumulativos e precisam de aprovação humana verificável. Scripts,
 flags e testes host não podem alterar o estado dos gates.
+
+**Atualização G0 (17/11/2026):** a [execução ESP-IDF dual-node](https://github.com/leofernandesc/LoRa-TvBox/actions/runs/44173270343)
+passou nos dois perfis (`1042/1042`, binário `0x324e0` em cada, esp32/4MB,
+auditoria ELF sem símbolos host). O [CI host do mesmo commit](https://github.com/leofernandesc/LoRa-TvBox/actions/runs/44173270209)
+passou normal e sanitizado. Ver [relatório CI](BENCH_RA02_STAGE2B2_FGH_CI_RUN_2026-11-17.md).
+Isto encerra as verificações **de software** de G0; G1–G5 continuam BLOQUEADOS.
 
 ## 5. Ensaio futuro — somente se G0–G5 forem encerrados
 

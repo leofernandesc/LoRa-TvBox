@@ -3,7 +3,21 @@ name: ESP-IDF dual-node build (RF locked)
 on:
   push:
     branches: [feature/ra02-esp32-bench]
+    paths:
+      - '.github/workflows/idf.yml'
+      - 'CMakeLists.txt'
+      - 'main/**'
+      - 'components/**'
+      - 'sdkconfig*.defaults'
+      - 'tools/audit_firmware.py'
   pull_request:
+    paths:
+      - '.github/workflows/idf.yml'
+      - 'CMakeLists.txt'
+      - 'main/**'
+      - 'components/**'
+      - 'sdkconfig*.defaults'
+      - 'tools/audit_firmware.py'
 
 permissions:
   contents: read

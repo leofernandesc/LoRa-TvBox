@@ -37,6 +37,10 @@ sob `ptrace`. ESP-IDF não estava disponível para novos builds neste executor.
 **Não implementado:** driver TX físico, registro PA, autorização RF,
 instrumentação, TxDone real, medição de potência e enlace em placa.
 
+**Atualização posterior:** o firmware contendo esta etapa passou nos builds
+NODE_A/NODE_B e na [auditoria ELF no GitHub Actions](BENCH_RA02_STAGE2B2_FGH_CI_RUN_2026-11-17.md),
+sem exportar símbolos `ra02_tx_shadow_` em produção.
+
 Para converter o modelo em implementação, é necessária uma revisão separada
 de datasheet, módulo físico, caminho PA, power budget, evidencia regulatória,
 testes com hardware seguro e autorização expressa. O modelo não equivale a
