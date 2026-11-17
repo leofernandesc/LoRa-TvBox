@@ -28,7 +28,7 @@ A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória
 
 ## Etapa 2B.2B — preparação offline do enlace (sem TX RF)
 
-O novo [plano dry-run](BENCH_RA02_STAGE2B2B_TX_DRYRUN.md) gera quadros PING experimentais **somente em memória**, com contagem e intervalo limitados, além de estimar tempo de ocupação do canal no perfil SF7/BW125. Os testes nativos desta lógica passaram; builds ESP-IDF e gravações desta revisão ainda estão pendentes. A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória.
+O [plano dry-run](BENCH_RA02_STAGE2B2B_TX_DRYRUN.md) gera quadros PING experimentais **somente em memória**, com contagem e intervalo limitados, além de estimar tempo de ocupação do canal no perfil SF7/BW125. Em 17/11/2026, os cinco grupos de testes host, builds ESP-IDF separados, gravações e inicializações foram validados em NODE_A/WROOM-32D e NODE_B/DevKit V1. Ambos mostraram o plano de três quadros de 15 bytes, intervalo de 2000 ms e ToA estimado de 46336 µs por quadro, mas nenhum quadro foi transmitido. Os dois receptores completaram dez segundos em RX (`RegOpMode=0x8D`), com zero pacotes/eventos, e retornaram a standby. Veja o [relatório de execução](BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md) e os [logs NODE_A e NODE_B](bench-runs/2026-11-17/). A validação do receptor não exercitou leitura de FIFO com pacote real. A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória.
 
 ## Hardware e conexões propostas
 

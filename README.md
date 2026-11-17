@@ -1,12 +1,12 @@
 # LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
 
-> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1 e 2B.2A foram compiladas e testadas nos dois nós, sem TX. Na 2B.2A, ambos completaram dez segundos em RX e retornaram a standby, mas nenhum quadro chegou a acionar a FIFO. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), os [relatórios de execução](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md) e [2B.2A](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md), além da [especificação RX](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
+> **Branch de bancada:** ESP32-WROOM-32D / DevKit V1 + Ai-Thinker RA-02 (SX1278). As Etapas 2A, 2B.1, 2B.2A e 2B.2B foram compiladas e observadas nos dois nós, sem TX. Em 2B.2A/2B.2B, ambos completaram dez segundos em RX e retornaram a standby, mas nenhum pacote real chegou a exercitar a FIFO. Na 2B.2B, o plano TX foi calculado apenas em memória e não agendou emissões. Veja o [plano de bancada](docs/BENCH_RA02_PLAN.md), o [relatório 2B.2B](docs/BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md) e os [logs seriais NODE_A/NODE_B](docs/bench-runs/2026-11-17/). A arquitetura Heltec V4/SX1262 abaixo permanece como referência final.
 
 > **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
 > **Etapa 2B.2A:** infraestrutura RX e polling de IRQ executados nas placas; codec e classificação passaram nos testes host. Ainda falta receber um quadro real para validar FIFO e interpretação no rádio. **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md) e [resultado](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
 
-> **Novo incremento 2B.2B:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados. **O firmware não transmite.** [Especificação do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
+> **Etapa 2B.2B validada em bancada:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados; builds e janela RX concluídos nos dois nós. **O firmware não transmite e não houve ensaio de enlace.** [Especificação e resultado do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
 
 ## Documento principal
 
@@ -42,6 +42,7 @@ Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integra
 - [Relatório de validação da Etapa 2A — 17/11/2026](docs/BENCH_RA02_STAGE2A_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2B.1 — 17/11/2026](docs/BENCH_RA02_STAGE2B1_RUN_2026-11-17.md).
 - [Relatório de validação da Etapa 2B.2A — 17/11/2026](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
+- [Relatório de validação da Etapa 2B.2B — 17/11/2026](docs/BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md).
 
 ## Referências
 

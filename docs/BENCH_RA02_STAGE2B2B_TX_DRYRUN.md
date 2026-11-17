@@ -17,17 +17,22 @@ A capacidade de **serializar um quadro** não é permissão de transmitir. Não 
 
 A Resolução 680/2017 da Anatel exige observar os requisitos de conformidade; o Ato 14.448/2017, item 4.1.5, fixa limite de 10 mW EIRP em 433–435 MHz. **Não habilitar TX automaticamente nem ajustar potência por adivinhação.**
 
-## Critérios para validar esta entrega no Codex
+## Validação executada em 17/11/2026
 
-1. Sincronizar a branch sem modificar `main`, sem sobrescrever `.config/` ou stashes locais.
-2. Ativar ESP-IDF v5.5.6, target `esp32`; executar `./tools/test_host.sh` (cinco grupos PASS).
-3. Compilar NODE_A/ID 1 e NODE_B/ID 2 com `sdkconfig`/diretórios separados e flash 4 MB.
-4. Auditar a **ausência de caminho TX** e a manutenção da configuração de RX.
-5. Se ambos os builds passarem, identificar os dispositivos por caminho USB físico antes de gravar, capturar logs de `TX LOCKED (DRY RUN)`, RX contínuo e retorno a standby. Não iniciar TX.
-6. Registrar resultados e publicar um único commit de evidências/correções na branch de bancada; manter `main` intacta.
+Todos os critérios desta etapa passaram no host e nas duas placas. O relatório completo está em [BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md](BENCH_RA02_STAGE2B2B_RUN_2026-11-17.md); capturas seriais: [NODE_A/WROOM-32D](bench-runs/2026-11-17/monitor-node-a-stage2b2b.log) e [NODE_B/DevKit V1](bench-runs/2026-11-17/monitor-node-b-stage2b2b.log).
+
+- Cinco grupos de testes host passaram, incluindo vetores PING, limites e estimativa de airtime.
+- NODE_A/ID 1 e NODE_B/ID 2 compilaram em diretórios `build/` e `sdkconfig` independentes, target `esp32`, flash de 4 MB, com ESP-IDF v5.5.6.
+- Os firmwares foram gravados nos dispositivos associados aos caminhos USB confirmados. Em ambos, `RegVersion=0x12`, standby `0x89`, perfil RX esperado e RX contínuo `0x8D` foram observados. A janela RX de dez segundos terminou em standby.
+- Ambos imprimiram `TX DISABLED` e o plano `frames=3 frame_bytes=15 spacing=2000ms nominal_toa_each=46336us total=139008us`. Esses dados foram apenas planejados; intervalo e contagem não acionaram agendamento nem transmissão.
+- Os contadores de recepção ficaram em zero nos dois nós. Isso é esperado sem transmissor. O caminho de leitura física da FIFO continua sem validação por pacote real.
+- A revisão do código confirmou que não existe caminho de TX, escrita de potência PA ou FIFO TX. Não houve transmissão RF.
+- O relatório e os logs foram publicados em um único commit na branch de bancada; `main` permaneceu intacta.
+
+As verificações de recepção comprovam inicialização e permanência do SX1278 em RX durante a janela observada, não a recepção de um pacote. A transmissão real continua bloqueada pelo [gate de revisão RF](BENCH_RA02_STAGE2B2_RF_GATE.md).
 
 ## Próximo incremento (sujeito ao gate RF)
 
-Somente após registrar autorização técnica para a configuração RF, definir uma rotina de **TX limitada e sem disparo no boot**, parametrização de PA justificada com cálculo de EIRP e teste unidirecional A→B. Depois testar B→A, erros de CRC, RSSI/SNR e perda. Um ensaio conduzido/confinado também depende de bancada e instrumentação adequadas.
+Somente após registrar autorização técnica para a configuração RF, definir uma rotina de **TX limitada e sem disparo no boot**, parametrização de PA justificada com cálculo de EIRP e teste unidirecional A→B. Depois testar B→A, erros de CRC, RSSI/SNR e perda. Um ensaio conduzido/confinado também depende de bancada e instrumentação adequadas. A execução dry-run documentada acima não libera nem inicia esse trabalho de transmissão.
 
 Fontes: [Semtech SX1276/77/78/79 datasheet](https://cdn.sparkfun.com/assets/7/7/3/2/2/SX1276_Datasheet.pdf); [Anatel Ato 14.448/2017](https://informacoes.anatel.gov.br/legislacao/atos-de-requisitos-tecnicos-de-gestao-do-espectro/2017/1139-ato-14448); [Resolução 680/2017](https://informacoes.anatel.gov.br/legislacao/resolucoes/2017/936-resolucao-680).
