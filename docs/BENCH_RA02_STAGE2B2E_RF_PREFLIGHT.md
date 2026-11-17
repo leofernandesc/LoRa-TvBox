@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Base validada:** 2B.2D, ambos os nós com 7/7 testes host, FSM embarcada `LOCKED`, staging físico de 15 bytes e RX por 10 segundos. Nenhuma emissão RF.  
-**Status desta revisão:** verificador host validado com GCC e sanitizadores. Build ESP-IDF v5.5.6 e gravação desta revisão ainda pendentes.
+**Status desta revisão:** verificador host validado com GCC e sanitizadores. Builds ESP-IDF v5.5.6 PASS nos dois perfis. Hardware desta revisão NÃO TESTADO; gravação proibida nesta execução desacompanhada. Ver [relatório](BENCH_OFFLINE_RUN_2026-11-17.md).
 
 ## Motivação
 
