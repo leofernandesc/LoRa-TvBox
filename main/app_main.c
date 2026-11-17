@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "ra02_radio.h"
 #include "link_packet.h"
+#include "bench_tx_plan.h"
 
 static const char *TAG = "ltv_bench";
 
@@ -22,10 +23,27 @@ void app_main(void)
     const char *role = "NODE_A";
     const uint16_t peer_id = 2u;
 #endif
-    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2A (RX packet diagnostics)");
+    ESP_LOGI(TAG, "LoRa-TvBox RA-02 bench / stage 2B.2B (RX + offline TX plan)");
     ESP_LOGI(TAG, "ESP-IDF=%s, target=esp32, role=%s, node_id=%d, expected_peer=%u",
              esp_get_idf_version(), role, CONFIG_LTV_NODE_ID, (unsigned)peer_id);
     ESP_LOGW(TAG, "TX DISABLED: link frame encoder is host-testable; no TX/PA firmware API");
+    /* Encode a sample transmission entirely in memory; no radio TX API exists.
+     * The RF gate remains closed even though packet bytes and nominal airtime
+     * can be prepared deterministically. */
+    ltv_bench_tx_plan_t dry_run = {0};
+    uint8_t dry_run_frame[LTV_LINK_FRAME_MAX] = {0};
+    size_t dry_run_length = 0u;
+    if (ltv_bench_tx_plan_make((uint16_t)CONFIG_LTV_NODE_ID, 3u, 2000u, &dry_run) &&
+        ltv_bench_tx_frame(&dry_run, 0u, dry_run_frame,
+                           sizeof(dry_run_frame), &dry_run_length)) {
+        ESP_LOGW(TAG, "TX LOCKED (DRY RUN): frames=%u frame_bytes=%u spacing=%" PRIu32
+                 "ms nominal_toa_each=%" PRIu32 "us total=%" PRIu32 "us",
+                 (unsigned)dry_run.packet_count, (unsigned)dry_run_length,
+                 dry_run.interval_ms, dry_run.estimated_airtime_us_per_packet,
+                 dry_run.estimated_airtime_us_total);
+    } else {
+        ESP_LOGE(TAG, "Offline link plan rejected: check bench node identity");
+    }
     ESP_LOGI(TAG, "Radio SX1278/RA-02: SCK=%d MISO=%d MOSI=%d NSS=%d RESET=%d DIO0=%d SPI=%d Hz",
              CONFIG_LTV_RA02_SCK_GPIO, CONFIG_LTV_RA02_MISO_GPIO,
              CONFIG_LTV_RA02_MOSI_GPIO, CONFIG_LTV_RA02_NSS_GPIO,

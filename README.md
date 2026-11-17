@@ -6,6 +6,8 @@
 
 > **Etapa 2B.2A:** infraestrutura RX e polling de IRQ executados nas placas; codec e classificação passaram nos testes host. Ainda falta receber um quadro real para validar FIFO e interpretação no rádio. **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md) e [resultado](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
 
+> **Novo incremento 2B.2B:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados. **O firmware não transmite.** [Especificação do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

@@ -26,6 +26,10 @@ O [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementa leitura d
 
 A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória antes de qualquer teste irradiado.
 
+## Etapa 2B.2B — preparação offline do enlace (sem TX RF)
+
+O novo [plano dry-run](BENCH_RA02_STAGE2B2B_TX_DRYRUN.md) gera quadros PING experimentais **somente em memória**, com contagem e intervalo limitados, além de estimar tempo de ocupação do canal no perfil SF7/BW125. Os testes nativos desta lógica passaram; builds ESP-IDF e gravações desta revisão ainda estão pendentes. A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória.
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |
