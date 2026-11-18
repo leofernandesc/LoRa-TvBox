@@ -1,0 +1,5 @@
+nm=<IDF_TOOLS_PATH>/tools/xtensa-esp-elf/bin/xtensa-esp32-elf-nm
+PASS: build/2b2m-node-a-data-ack: esp32/4MB; manual_RF=True; SPI_diagnostic=False; no host simulation symbols
+PASS: build/2b2m-node-b-data-ack: esp32/4MB; manual_RF=True; SPI_diagnostic=False; no host simulation symbols
+PASS: build/2b2m-node-a-default: esp32/4MB; manual_RF=False; SPI_diagnostic=False; no host simulation symbols
+PASS: build/2b2m-node-b-default: esp32/4MB; manual_RF=False; SPI_diagnostic=False; no host simulation symbols

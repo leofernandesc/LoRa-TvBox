@@ -1,8 +1,8 @@
 # Agent guidance — LoRa-TvBox RA-02 bench
 
 - Work on `feature/ra02-esp32-bench`; do not modify or merge into `main`.
-- Current milestone: **2B.2L**, a manual one-PING/one-PONG session over the RA-02. The physical session still requires a separately authorized bench run; software tests are not RF evidence.
-- The normal firmware must remain TX-locked. The experimental session image requires `CONFIG_LTV_MANUAL_RF_PING` and `CONFIG_LTV_MANUAL_PING_PONG_SESSION`, then local UART commands `ARM` (NODE_B) and `START` (NODE_A). Never add TX at boot, periodic sends, or automatic retries.
+- Current milestone: **2B.2M**, a manual one-DATA/one-ACK session over the RA-02. Host/build validation is not physical RF evidence; the DATA/ACK bench run is pending.
+- The normal firmware must remain TX-locked. Experimental PING/PONG and DATA/ACK images are separate opt-in profiles. DATA/ACK requires `CONFIG_LTV_MANUAL_RF_PING` and `CONFIG_LTV_MANUAL_DATA_ACK_SESSION`, then UART commands `ARM` (NODE_B) and `START` (NODE_A). Never add TX at boot, periodic sends, or automatic retries.
 - Preserve the validated RA-02/SX1278 10 ms settling delay before `RegOpMode` readback and the existing radio profile/power unless evidence justifies a change.
 - Keep codec/session logic host-testable and independent of SX1278 registers. Keep physical radio operations in `ra02_radio`; do not spread register details into protocol code.
 - Use ESP-IDF v5.5.6 for target `esp32`. Consult the Espressif documentation MCP and verify version-specific APIs in the installed SDK.

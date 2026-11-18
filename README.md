@@ -26,6 +26,8 @@
 
 > **Etapa 2B.2L (17/11/2026):** uma sessão física PING/PONG passou entre NODE_A e NODE_B. `ARM` explícito em B e `START` manual em A produziram exatamente um PING e um PONG de 19 bytes; ambos os receptores validaram CRC, peer, sequência e nonce, e os dois transmissores receberam `TxDone`. Os rádios retornaram a standby sem retry. [Relatório e logs seriais](docs/BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md). A validação curta não caracteriza alcance nem EIRP.
 
+> **Etapa 2B.2M — DATA/ACK (software validado; físico pendente):** foi adicionado um quadro DATA com conteúdo de aplicação limitado e um ACK correlacionado ao ID `(origin_node_id, sequence)`. `ARM` em NODE_B e `START` em NODE_A autorizam no máximo uma tentativa de cada quadro. Testes host, ASan/UBSan e builds ESP-IDF v5.5.6 dos dois perfis experimentais e dos perfis padrão passaram. Nenhuma placa foi gravada nem houve transmissão nesta etapa; o firmware padrão continua TX bloqueado. [Especificação](docs/BENCH_RA02_STAGE2B2M_DATA_ACK.md), [validação de software](docs/BENCH_RA02_STAGE2B2M_SOFTWARE_VALIDATION.md) e [procedimento físico futuro](docs/BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.
