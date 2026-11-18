@@ -1,8 +1,10 @@
 # Procedimento físico futuro — Etapa 2B.2M DATA/ACK
 
-Este roteiro é para uma futura sessão de bancada explicitamente autorizada.
-Na validação de software de 17/11/2026, **não houve gravação nem transmissão
-RF**. O perfil LoRa reutiliza o ensaio físico já validado: 433,920 MHz,
+Este roteiro serve para repetição controlada de uma sessão de bancada
+explicitamente autorizada. A primeira sessão passou em 17/11/2026; veja o
+[relatório físico e logs](BENCH_RA02_STAGE2B2M_PHYSICAL_RUN_2026-11-17.md).
+Na validação de software anterior **não houve gravação nem transmissão RF**.
+O perfil LoRa reutiliza o ensaio físico já validado: 433,920 MHz,
 BW125 kHz, SF7, CR4/5 e CRC. O driver experimental existente usa PA_BOOST
 nominal de +2 dBm; isso não é potência conduzida nem EIRP medida. Não altere
 esse perfil durante a sessão descrita.

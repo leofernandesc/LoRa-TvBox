@@ -8,7 +8,8 @@
 
 ## Resultado
 
-**Software: PASS. Validação física DATA/ACK: PENDENTE / NÃO EXECUTADA.**
+**Software: PASS. Validação física DATA/ACK: PASS em execução subsequente de
+17/11/2026; consulte o [relatório físico](BENCH_RA02_STAGE2B2M_PHYSICAL_RUN_2026-11-17.md).**
 
 Foi implementado o codec DATA/ACK e o modo correspondente da sessão manual,
 com reutilização do cabeçalho e da FSM existentes. A mensagem de teste é
@@ -56,15 +57,14 @@ Hashes SHA-256 dos quatro binários e resumos completos dos builds estão em
 [`bench-runs/2026-11-17/2b2m/`](bench-runs/2026-11-17/2b2m/). Os logs foram
 sanitizados para remover caminhos locais do ambiente.
 
-## Execução física
+## Estado físico no momento desta validação de software
 
-- Gravação nos ESP32: **NÃO REALIZADA**.
-- Transmissão RF: **NÃO REALIZADA**.
-- DATA real recebido/decodificado e ACK físico validado: **NÃO TESTADO**.
-- Nenhum log físico foi criado ou simulado.
+- Na execução de software documentada aqui, gravação, transmissão RF e DATA/ACK
+  físicos ainda não haviam sido realizados. Nenhum log físico foi criado ou
+  simulado para produzir o resultado host.
+- A execução física posterior gravou os perfis experimentais e passou DATA
+  A→B e ACK B→A. Veja o relatório e logs listados acima.
 
-O critério físico continua sendo uma DATA válida recebida no NODE_B e seu ACK
-correlacionado efetivamente recebido no NODE_A. O [procedimento para uma futura
-sessão autorizada](BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md) fornece perfis,
-comandos e logs esperados. O ACK comprovará somente validação em RAM, não
-persistência.
+O [procedimento de bancada](BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md) fica
+disponível para repetição controlada. O ACK comprova somente validação em RAM,
+não persistência.

@@ -1,4 +1,4 @@
-3761f91e5044624f6c53e119f7c58ba4183f27d7fcece8af96e6fa6653af60ba  build/2b2m-node-a-data-ack/lora_tvbox_ra02_bench.bin
-5aab66efd3d3db02c8161164c2f569be74759d5c356095ce7cc6c9a9e1cb1dc2  build/2b2m-node-b-data-ack/lora_tvbox_ra02_bench.bin
+e81886128e7954323dc2010fb82bd0f20bce22d72e0ed9197707485186ba3629  build/2b2m-node-a-data-ack/lora_tvbox_ra02_bench.bin
+be0ad0819c93c40181056465369c210bea03ce56e6d2f3622bc92ecbd44c2f8b  build/2b2m-node-b-data-ack/lora_tvbox_ra02_bench.bin
 f4a95c4f486a45565f2e23428271d421a106d12cc6bc64d5862ca5ef55012765  build/2b2m-node-a-default/lora_tvbox_ra02_bench.bin
 4ffdfbd74ed7c48996539c5825cd7369848a26f1480bc9d9f82718afa19b80e1  build/2b2m-node-b-default/lora_tvbox_ra02_bench.bin

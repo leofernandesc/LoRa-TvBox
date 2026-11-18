@@ -2,7 +2,7 @@
 
 **Branch:** `feature/ra02-esp32-bench`  
 **Objetivo:** desenvolver e verificar o transporte LoRa em hardware disponível sem alterar a arquitetura final Heltec V4/SX1262.  
-**Estado:** etapa 1 compilada e gravada nos dois ESP32 em 17/11/2026. O DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`. O WROOM-32D (NODE_A/ID 1) leu `0x00` nas duas sondagens iniciais; após identificar um jumper queimado, o reteste leu `0x12`. Veja o [relatório da execução](BENCH_RA02_RUN_2026-11-17.md) e os [logs de inicialização](bench-runs/2026-11-17/).
+**Estado atual:** Etapa 2B.2M passou em software e numa sessão física DATA/ACK de uma mensagem em 17/11/2026; esse teste curto não valida persistência, DTN, alcance ou EIRP. O histórico inicial abaixo permanece registrado: na etapa 1, o DevKit V1 (NODE_B/ID 2) leu `RegVersion=0x12`; o WROOM-32D (NODE_A/ID 1) leu `0x00` nas duas sondagens iniciais e `0x12` após identificar um jumper queimado. Veja o [relatório da execução inicial](BENCH_RA02_RUN_2026-11-17.md), os [logs iniciais](bench-runs/2026-11-17/) e o [relatório físico DATA/ACK](BENCH_RA02_STAGE2B2M_PHYSICAL_RUN_2026-11-17.md).
 
 ## Etapa 2A — SX1278 em LoRa standby, sem transmissão
 
@@ -48,7 +48,7 @@ A sessão usa o codec e o driver RA-02 existentes: NODE_B só responde depois de
 
 ## Etapa 2B.2M — mensagem DATA com ACK explícito
 
-O codec e a FSM compartilhados agora suportam um quadro DATA para conteúdo de aplicação e ACK que referencia exatamente `(origin_node_id, sequence)`. A imagem experimental exige `ARM` em NODE_B e `START` em NODE_A, envia uma mensagem fixa de 13 bytes (`LTV2B2M:HELLO`) e permite no máximo uma tentativa DATA e uma ACK, sem retry. O ACK indica que NODE_B recebeu, validou e decodificou o conteúdo em RAM; não indica persistência. Testes host, ASan/UBSan e builds v5.5.6 para os perfis DATA/ACK e padrão passaram em 17/11/2026. Nenhuma placa foi gravada e nenhuma transmissão foi realizada nesta etapa. A validação física DATA→ACK permanece pendente; veja a [especificação](BENCH_RA02_STAGE2B2M_DATA_ACK.md), o [relatório de software](BENCH_RA02_STAGE2B2M_SOFTWARE_VALIDATION.md) e o [procedimento físico](BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md).
+O codec e a FSM compartilhados suportam um quadro DATA para conteúdo de aplicação e ACK que referencia exatamente `(origin_node_id, sequence)`. Em 17/11/2026, os testes host, ASan/UBSan, builds ESP-IDF v5.5.6 e auditorias dos perfis padrão passaram. Depois, ambos os RA-02 passaram uma sessão física: NODE_A enviou DATA `(1,1)` com `LTV2B2M:HELLO`; NODE_B validou o conteúdo e respondeu com ACK; NODE_A validou a referência do ACK. TxDone/RxDone e CRC foram observados nos logs, com uma tentativa por nó, sem retry. O ACK significa validação em RAM, não persistência, e o teste curto não mede alcance ou EIRP. Consulte a [especificação](BENCH_RA02_STAGE2B2M_DATA_ACK.md), o [relatório de software](BENCH_RA02_STAGE2B2M_SOFTWARE_VALIDATION.md), o [relatório físico e logs](BENCH_RA02_STAGE2B2M_PHYSICAL_RUN_2026-11-17.md) e o [procedimento repetível](BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md).
 
 ## Hardware e conexões propostas
 
