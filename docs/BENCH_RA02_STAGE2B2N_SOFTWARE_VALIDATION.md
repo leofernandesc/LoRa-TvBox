@@ -44,6 +44,6 @@ As auditorias verificam target esp32, flash 4 MB, ausência de símbolos host-on
 - Builds NODE_A/NODE_B de fila, padrão e regressão DATA/ACK: logs build-*.log.
 - Configurações efetivas e auditorias ELF: profile-configs.log e elf-audits.log.
 
-## Próximo ensaio
+## Execução física posterior
 
-O procedimento curto está em BENCH_RA02_STAGE2B2N_QUEUE.md. Requer gravação autorizada dos perfis opt-in e execução manual ARM → ADD/ADD → SEND 2. A etapa física permanece NÃO TESTADA.
+Esta validação de software não gravou placas. A sessão física posterior, em 18/11/2026, está documentada em [BENCH_RA02_STAGE2B2N_PHYSICAL_RUN_2026-11-18.md](BENCH_RA02_STAGE2B2N_PHYSICAL_RUN_2026-11-18.md), com logs de flash e monitor em `docs/bench-runs/2026-11-18/2b2n-physical/`. O fluxo da mensagem passou. A revisão do código confirmou TX→standby verificado→RX contínuo; RX é o estado ocioso intencional do serviço. Preserva-se o fato de que não houve readback final de `RegOpMode=0x89` após a consulta.

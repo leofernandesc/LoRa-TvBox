@@ -1,0 +1,1 @@
+PASS: build/2b2n-node-a-queue: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=True; no host simulation symbols

@@ -4,7 +4,7 @@
 
 A Etapa 2B.2N acrescenta uma fila local de mensagens em RAM à bancada RA-02. O firmware permite adicionar mensagens de demonstração, listar e consultar estados, selecionar uma mensagem por sequência e iniciar manualmente uma única sessão DATA/ACK. A fila é independente de SX1278 e usa o codec DATA/ACK já validado.
 
-Esta entrega é validada em software. Não houve gravação de firmware, uso de placas ou transmissão RF durante esta execução. O ensaio físico da fila permanece pendente.
+O componente e a integração foram validados em software e em uma sessão física em 18/11/2026. A mensagem selecionada percorreu DATA/ACK, foi marcada `ACKED_VOLATILE` e permaneceu na fila. O serviço terminou a sessão em RX contínuo, estado ocioso intencional para aceitar novas sessões manuais. O aceite exige TX encerrado, não standby terminal; não houve readback final de `RegOpMode=0x89`. Os resultados e logs estão no [relatório físico 2B.2N](BENCH_RA02_STAGE2B2N_PHYSICAL_RUN_2026-11-18.md).
 
 ## Componente e identificadores
 
@@ -59,9 +59,9 @@ Perfis:
 
 Esses perfis opt-in não substituem os perfis normais, que continuam TX-lock. Não gravar as imagens sem autorização própria para o teste físico.
 
-## Demonstração física futura
+## Demonstração física executada
 
-Depois de autorizada a gravação e o ensaio RF, abrir os monitores de NODE_A e NODE_B. A imagem não transmite no boot. Em NODE_B, enviar:
+Na sessão de 18/11/2026, os perfis experimentais foram gravados em NODE_A/NODE_B e os comandos abaixo foram executados uma vez. A imagem não transmitiu no boot. Em NODE_B:
 
     ARM
 
@@ -71,18 +71,18 @@ Em NODE_A, criar itens distintos e conferir a fila:
     ADD
     LIST
 
-As sequências iniciais esperadas após boot limpo são 1 e 2. Com B armado, selecionar explicitamente o segundo item:
+Em NODE_A, foram inseridos dois itens, listados como sequências 1 e 2; com B armado, o segundo foi selecionado:
 
     SEND 2
 
-O resultado esperado em A é ACK válido associado a (origin_id=1, sequence=2), com estado ACKED_VOLATILE e item ainda listado na fila. O item 1 permanece PENDING. Em B, a recepção DATA válida deve indicar peer 1, sequência 2, conteúdo e CRC OK; depois, um ACK físico pode ser tentado somente devido ao ARM manual. TxDone sem ACK válido em A não prova entrega.
+NODE_B recebeu DATA válida de peer 1, sequência 2, conteúdo `LTV2B2N:QUEUED`, CRC OK e respondeu com um ACK físico correspondente ao identificador `(1,2)`. NODE_A validou o ACK. `STATUS 2` e `LIST` confirmaram o estado `ACKED_VOLATILE` e a retenção do item; `(1,1)` permaneceu `PENDING`. O valor medido no RX de DATA em B foi RSSI_q4=-176 e SNR_q4=37. Os logs e a limitação do modo final estão no [relatório físico](BENCH_RA02_STAGE2B2N_PHYSICAL_RUN_2026-11-18.md).
 
 Consultar o resultado:
 
     STATUS 2
     LIST
 
-Este roteiro não foi executado nesta entrega. Não afirma persistência, entrega após reinicialização, confiabilidade DTN ou comportamento de armazenamento.
+O caminho do driver encerrou cada transmissão com transição verificada para standby e restaurou RX contínuo para manter o serviço disponível. Este é o estado final aceito para uma sessão normal da fila: não transmite e pode receber novas sessões iniciadas manualmente. Não houve readback terminal de `RegOpMode=0x89` após a consulta. A fila não afirma persistência, entrega após reinicialização, confiabilidade DTN ou armazenamento durável.
 
 ## Validação de software
 

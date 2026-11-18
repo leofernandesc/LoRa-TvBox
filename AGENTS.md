@@ -1,7 +1,7 @@
 # Agent guidance — LoRa-TvBox RA-02 bench
 
 - Work on `feature/ra02-esp32-bench`; do not modify or merge into `main`.
-- Current milestone: **2B.2N volatile queue**. Host tests and ESP-IDF builds validate a bounded RAM message queue and its manual DATA/ACK integration; the queue profile has not been flashed or tested over RF.
+- Current milestone: **2B.2O persistent queue**. The 2B.2N physical queue exchange passed: `(1,1)` remained PENDING and `(1,2)` became ACKED_VOLATILE and stayed queued. Each TX returned to checked standby before the service restored RX continuous. RX continuous is an intentional idle service state; the physical record explicitly has no final `RegOpMode=0x89` readback after `STATUS`/`LIST`.
 - The normal firmware must remain TX-locked. Experimental PING/PONG, DATA/ACK, and queue images are separate opt-in profiles. The 2B.2N profile requires CONFIG_LTV_MANUAL_RF_PING and CONFIG_LTV_MANUAL_DTN_QUEUE_SESSION; NODE_B requires UART ARM, and NODE_A requires ADD then explicit SEND <sequence>. Never add TX at boot, periodic sends, automatic forwarding, or retries.
 - ACKED_VOLATILE means a matching ACK confirmed validation in the peer RAM only. Keep the queued message until explicit removal; do not claim durable storage or DTN delivery.
 - Preserve the validated RA-02/SX1278 10 ms settling delay before `RegOpMode` readback and the existing radio profile/power unless evidence justifies a change.
