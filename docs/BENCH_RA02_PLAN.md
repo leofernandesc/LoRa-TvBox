@@ -42,6 +42,10 @@ O staging FIFO em 2B.2C foi validado nos dois RA-02 em 17/11/2026 (15 bytes, rea
 
 O [novo verificador de pré-TX](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) exige dados documentados de potência, antena, emissões, fonte e condições regulatórias, além de uma conta conservadora de EIRP com incerteza. O firmware sempre mantém a evidência zerada e **deve registrar `RF PREFLIGHT BLOCKED`**; nenhuma condição do resultado habilita PA ou modo TX. A validação host e os builds ESP-IDF passaram; hardware desta revisão NÃO TESTADO. Consulte também o [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md), que permanece aberto.
 
+## Etapa 2B.2L — sessão PING/PONG controlada
+
+A sessão de software usa o codec e o driver RA-02 existentes: NODE_B só responde depois de `ARM`; NODE_A envia um PING apenas depois de `START`; o PONG ecoa o nonce de 32 bits. A autorização e os contadores são consumidos para uma tentativa por nó, sem retry, e os dois lados encerram em sucesso, timeout, erro ou aborto. O perfil experimental é opt-in, enquanto os firmwares padrão não contêm o caminho de TX manual. Em 17/11/2026, testes host, ASan/UBSan, seis builds independentes e auditorias ELF passaram. Nenhuma imagem foi gravada e nenhum pacote foi transmitido nesta entrega; a sessão PING/PONG física segue pendente. Consulte o [relatório de software](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md) e o [procedimento para os dois nós](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+
 ## Hardware e conexões propostas
 
 | Função | Nó A | Nó B |

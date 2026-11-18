@@ -14,6 +14,10 @@ and the [2B.2J SPI diagnostic](BENCH_RA02_STAGE2B2J_SPI_DIAGNOSTIC.md). The
 steps below remain a repeat procedure; this run followed the operator's
 confirmation of university authorization for the brief test.
 
+This is the **legacy one-shot PING** procedure. The newer 2B.2L image uses a
+single `ARM`/`START` PING/PONG session and its own profile files; see the
+[2B.2L session procedure](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+
 - A: WROOM-32D, logical ID 1, physical USB path `usb-0:4` (`/dev/ttyUSB1`
   at the prior bench session).
 - B: DevKit V1, logical ID 2, path `usb-0:1` (`/dev/ttyUSB0` previously).

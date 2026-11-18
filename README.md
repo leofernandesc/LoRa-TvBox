@@ -24,6 +24,8 @@
 
 > **Etapa 2B.2K (17/11/2026):** primeiro enlace físico bidirecional concluído. NODE_A e NODE_B transmitiram um quadro manual cada; os pares registraram `TxDone` e recepção física válida com CRC, sequência, peer, payload e métricas RSSI/SNR do driver. As imagens normais continuam com TX bloqueado; a imagem manual permite uma única tentativa explícita por boot. [Relatório, procedimento e logs](docs/BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md).
 
+> **Etapa 2B.2L — sessão PING/PONG controlada:** codec PING/PONG de 19 bytes, nonce de sessão, autorização local `ARM` no NODE_B e início manual `START` no NODE_A, com um envio por nó, sem retries. A suíte host, ASan/UBSan, seis builds ESP-IDF isolados e auditorias ELF passaram. **A sessão física desta etapa ainda não foi gravada nem executada**; veja o [relatório de validação de software](docs/BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md) e o [procedimento da bancada](docs/BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+
 ## Documento principal
 
 **[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.

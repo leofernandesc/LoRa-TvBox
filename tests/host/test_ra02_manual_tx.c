@@ -25,6 +25,40 @@ int main(void)
     assert(!ra02_manual_tx_feed(&input, 'G'));
     assert(ra02_manual_tx_feed(&input, '\r'));
     assert(!ra02_manual_tx_feed(&input, '\n'));
+    input = (ra02_manual_tx_input_t){0};
+    assert(ra02_manual_command_feed(&input, 'A') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'R') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'M') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, '\n') == RA02_MANUAL_COMMAND_ARM);
+    assert(ra02_manual_command_feed(&input, 'S') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'T') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'A') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'R') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'T') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, '\r') == RA02_MANUAL_COMMAND_START);
+    assert(ra02_manual_command_feed(&input, '\n') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'A') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'R') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'M') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'x') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, '\n') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'A') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'B') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'O') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'R') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'T') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, '\n') == RA02_MANUAL_COMMAND_ABORT);
+    assert(ra02_manual_command_feed(NULL, 'x') == RA02_MANUAL_COMMAND_NONE);
+    input = (ra02_manual_tx_input_t){0};
+    const char invalid_long[] = "START-too-long\n";
+    for (size_t i = 0; i < sizeof(invalid_long) - 1u; ++i) {
+        assert(ra02_manual_command_feed(&input, invalid_long[i]) ==
+               RA02_MANUAL_COMMAND_NONE);
+    }
+    assert(ra02_manual_command_feed(&input, 'A') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'R') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, 'M') == RA02_MANUAL_COMMAND_NONE);
+    assert(ra02_manual_command_feed(&input, '\n') == RA02_MANUAL_COMMAND_ARM);
     assert(ra02_manual_tx_is_low_power_config(0x80u, 0x84u));
     assert(!ra02_manual_tx_is_low_power_config(0x8fu, 0x84u));
     assert(!ra02_manual_tx_is_low_power_config(0x80u, 0x87u));

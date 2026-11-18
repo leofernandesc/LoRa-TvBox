@@ -17,13 +17,24 @@
 
 bool ra02_manual_tx_is_command(const char *line, size_t length);
 
+typedef enum {
+    RA02_MANUAL_COMMAND_NONE = 0,
+    RA02_MANUAL_COMMAND_PING,
+    RA02_MANUAL_COMMAND_ARM,
+    RA02_MANUAL_COMMAND_START,
+    RA02_MANUAL_COMMAND_ABORT
+} ra02_manual_command_t;
+
 typedef struct {
-    char line[5];
+    char line[6];
     size_t used;
     bool discard;
 } ra02_manual_tx_input_t;
 
 /* Only a complete, exact line arms the manual attempt. */
+ra02_manual_command_t ra02_manual_command_feed(ra02_manual_tx_input_t *input,
+                                                char ch);
+/* Backward-compatible PING-only parser used by the legacy manual image. */
 bool ra02_manual_tx_feed(ra02_manual_tx_input_t *input, char ch);
 bool ra02_manual_tx_is_low_power_config(uint8_t pa_config, uint8_t pa_dac);
 bool ra02_manual_tx_irq_done(uint8_t flags);

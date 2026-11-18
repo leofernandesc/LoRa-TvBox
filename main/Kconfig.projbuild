@@ -68,6 +68,15 @@ menu "LoRa-TvBox: RA-02 bench"
             Approximate PA_BOOST conducted power is +2 dBm (not EIRP).
             Operation is conditional on a suitable antenna and RF rules.
 
+    config LTV_MANUAL_PING_PONG_SESSION
+        bool "EXPERIMENTAL: one manual PING/PONG session via UART0"
+        depends on LTV_MANUAL_RF_PING
+        default n
+        help
+            Opt-in session image. NODE_B requires ARM; NODE_A requires START.
+            At most one PING and one PONG are attempted per boot. There is no
+            TX at boot, no retry, beacon or periodic transmission.
+
     config LTV_BENCH_RX_SECONDS
         int "TX-locked bench RX window (seconds)"
         depends on !LTV_SPI_DIAGNOSTIC && !LTV_MANUAL_RF_PING

@@ -4,8 +4,19 @@
 
 static bool valid_fields(const ltv_link_packet_t *p)
 {
-    return p != NULL && p->type == LTV_LINK_TYPE_PING && p->sender_id != 0u &&
+    return p != NULL &&
+           (p->type == LTV_LINK_TYPE_PING || p->type == LTV_LINK_TYPE_PONG) &&
+           p->sender_id != 0u &&
            p->sequence != 0u && p->payload_len <= LTV_LINK_PAYLOAD_MAX;
+}
+
+static const uint8_t *session_marker(uint8_t type)
+{
+    static const uint8_t ping[4] = {'P', 'I', 'N', 'G'};
+    static const uint8_t pong[4] = {'P', 'O', 'N', 'G'};
+    if (type == LTV_LINK_TYPE_PING) return ping;
+    if (type == LTV_LINK_TYPE_PONG) return pong;
+    return NULL;
 }
 
 bool ltv_link_packet_encode(const ltv_link_packet_t *packet,
@@ -44,7 +55,8 @@ ltv_link_decode_result_t ltv_link_packet_decode(const uint8_t *bytes,
         length > LTV_LINK_FRAME_MAX) return LTV_LINK_DECODE_LENGTH;
     if (bytes[0] != 0x4cu || bytes[1] != 0x54u) return LTV_LINK_DECODE_MAGIC;
     if (bytes[2] != LTV_LINK_VERSION) return LTV_LINK_DECODE_VERSION;
-    if (bytes[3] != LTV_LINK_TYPE_PING) return LTV_LINK_DECODE_TYPE;
+    if (bytes[3] != LTV_LINK_TYPE_PING && bytes[3] != LTV_LINK_TYPE_PONG)
+        return LTV_LINK_DECODE_TYPE;
 
     const uint16_t node_id = ((uint16_t)bytes[4] << 8) | (uint16_t)bytes[5];
     if (node_id == 0u) return LTV_LINK_DECODE_ID;
@@ -66,6 +78,35 @@ ltv_link_decode_result_t ltv_link_packet_decode(const uint8_t *bytes,
         memcpy(packet->payload, bytes + LTV_LINK_HEADER_BYTES, payload_len);
     }
     return LTV_LINK_DECODE_OK;
+}
+
+bool ltv_link_session_payload_encode(uint8_t type, uint32_t nonce,
+                                     uint8_t out[LTV_LINK_SESSION_PAYLOAD_BYTES])
+{
+    const uint8_t *marker = session_marker(type);
+    if (marker == NULL || nonce == 0u || out == NULL) return false;
+    memcpy(out, marker, 4u);
+    out[4] = (uint8_t)(nonce >> 24);
+    out[5] = (uint8_t)(nonce >> 16);
+    out[6] = (uint8_t)(nonce >> 8);
+    out[7] = (uint8_t)nonce;
+    return true;
+}
+
+bool ltv_link_session_payload_decode(uint8_t type, const uint8_t *payload,
+                                     size_t length, uint32_t *nonce)
+{
+    const uint8_t *marker = session_marker(type);
+    if (marker == NULL || payload == NULL || nonce == NULL ||
+        length != LTV_LINK_SESSION_PAYLOAD_BYTES ||
+        memcmp(payload, marker, 4u) != 0) return false;
+    const uint32_t decoded = ((uint32_t)payload[4] << 24) |
+                             ((uint32_t)payload[5] << 16) |
+                             ((uint32_t)payload[6] << 8) |
+                             (uint32_t)payload[7];
+    if (decoded == 0u) return false;
+    *nonce = decoded;
+    return true;
 }
 
 static void increment_saturated(uint32_t *count, uint32_t add)

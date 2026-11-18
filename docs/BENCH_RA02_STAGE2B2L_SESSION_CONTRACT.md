@@ -1,8 +1,12 @@
-# Etapa 2B.2L — contrato de sessão PING/PONG (proposta offline)
+# Etapa 2B.2L — contrato de sessão PING/PONG
 
-**Escopo:** especificação e vetores para integração host/ESP32. Este documento
-não habilita TX, não modifica a FSM e **não é evidência de sessão física**.
-A única evidência RF concluída é o PING manual A→B e B→A da [2B.2K](BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md).
+Este contrato foi publicado antes da implementação para fixar o formato e os
+limites da sessão. O firmware e os testes host foram implementados e compilados
+na [validação de software 2B.2L](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md).
+Isso não habilita a configuração padrão nem constitui evidência de sessão
+física. A evidência RF anterior continua sendo o PING manual A→B e B→A da
+[2B.2K](BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md); o novo PING/PONG
+físico permanece pendente.
 
 ## Regras de operação
 
@@ -32,8 +36,9 @@ A única evidência RF concluída é o PING manual A→B e B→A da [2B.2K](BENC
 O codec atual usa cabeçalho fixo de 11 bytes: magic `LT` (2), versão (1),
 tipo (1), sender ID BE (2), sequência BE (4), comprimento (1) e payload.
 **Manter o PING legado tipo `0x01` válido**. Adicionar tipo `0x02` para PONG
-com teste de regressão. Este é um contrato para a nova imagem de sessão;
-os firmwares padrão e manual 2B.2K não precisam alterar seu comportamento.
+com teste de regressão. A imagem manual legada continua aceitando o comando
+local `PING` e enviando o quadro de 15 bytes; a imagem de sessão usa apenas
+`ARM`/`START` e quadros de 19 bytes.
 
 Para correlacionar a resposta sem fingir autenticação, propor payload de
 8 bytes em cada quadro: os 4 caracteres ASCII `PING` ou `PONG`, seguidos de
@@ -110,7 +115,9 @@ rádio. A FSM embarcada não deve importar `LTV_BENCH_HOST_TX_SIM_ONLY`.
 - `main`: comandos locais, autorização e relatórios. Evitar loops de TX
   que possam escapar do limite por sessão.
 
-**Status:** especificação offline preparada para implementação/revisão da
-2B.2L. Se o código desenvolvido em paralelo optar por outro formato de
-correlação, confrontar os dois contratos e atualizar os testes antes de
-publicar; não deixar duas variantes incompatíveis sem documentação.
+**Status:** implementação e validação de software concluídas conforme este
+contrato; a sessão física PING/PONG ainda não foi gravada nem executada. Os
+resultados de host, sanitizer, builds e auditorias estão no
+[relatório de software](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md); os
+comandos para a futura execução supervisionada estão no
+[procedimento da bancada](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).

@@ -1,0 +1,3 @@
+ESP-IDF v5.5.6
+$IDF_TOOLS_PATH/tools/xtensa-esp-elf/esp-14.2.0_20260121/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc
+xtensa-esp-elf-gcc (crosstool-NG esp-14.2.0_20260121) 14.2.0

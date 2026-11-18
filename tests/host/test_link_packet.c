@@ -64,6 +64,61 @@ int main(void)
     input.payload_len = 33u;
     assert(!ltv_link_packet_encode(&input, bytes, sizeof(bytes), &written));
 
+    /* Preserve the 15-byte legacy PING while adding the 19-byte session PING/PONG. */
+    input = (ltv_link_packet_t){.type=LTV_LINK_TYPE_PING, .sender_id=1u,
+                                .sequence=1u, .payload_len=4u,
+                                .payload={'P','I','N','G'}};
+    assert(ltv_link_packet_encode(&input, bytes, sizeof(bytes), &written));
+    assert(written == 15u);
+    assert(ltv_link_packet_decode(bytes, written, &decoded) == LTV_LINK_DECODE_OK);
+    assert(decoded.type == LTV_LINK_TYPE_PING && decoded.payload_len == 4u);
+
+    uint8_t session_payload[LTV_LINK_SESSION_PAYLOAD_BYTES] = {0};
+    assert(ltv_link_session_payload_encode(LTV_LINK_TYPE_PING, 0x12345678u,
+                                           session_payload));
+    input.payload_len = sizeof(session_payload);
+    memcpy(input.payload, session_payload, sizeof(session_payload));
+    assert(ltv_link_packet_encode(&input, bytes, sizeof(bytes), &written));
+    const uint8_t ping_vector[19] = {
+        0x4c,0x54,0x01,0x01,0x00,0x01,0x00,0x00,0x00,0x01,0x08,
+        0x50,0x49,0x4e,0x47,0x12,0x34,0x56,0x78
+    };
+    assert(written == sizeof(ping_vector));
+    assert(memcmp(bytes, ping_vector, sizeof(ping_vector)) == 0);
+    assert(ltv_link_packet_decode(bytes, written, &decoded) == LTV_LINK_DECODE_OK);
+    uint32_t nonce = 0u;
+    assert(ltv_link_session_payload_decode(decoded.type, decoded.payload,
+                                           decoded.payload_len, &nonce));
+    assert(nonce == 0x12345678u);
+
+    input.type = LTV_LINK_TYPE_PONG;
+    input.sender_id = 2u;
+    assert(ltv_link_session_payload_encode(LTV_LINK_TYPE_PONG, nonce,
+                                           session_payload));
+    memcpy(input.payload, session_payload, sizeof(session_payload));
+    assert(ltv_link_packet_encode(&input, bytes, sizeof(bytes), &written));
+    const uint8_t pong_vector[19] = {
+        0x4c,0x54,0x01,0x02,0x00,0x02,0x00,0x00,0x00,0x01,0x08,
+        0x50,0x4f,0x4e,0x47,0x12,0x34,0x56,0x78
+    };
+    assert(written == sizeof(pong_vector));
+    assert(memcmp(bytes, pong_vector, sizeof(pong_vector)) == 0);
+    assert(ltv_link_packet_decode(bytes, written, &decoded) == LTV_LINK_DECODE_OK);
+    assert(decoded.type == LTV_LINK_TYPE_PONG);
+    assert(ltv_link_session_payload_decode(decoded.type, decoded.payload,
+                                           decoded.payload_len, &nonce));
+    assert(nonce == 0x12345678u);
+    assert(!ltv_link_session_payload_encode(LTV_LINK_TYPE_PONG, 0u,
+                                            session_payload));
+    assert(!ltv_link_session_payload_encode(0xffu, 1u, session_payload));
+    assert(!ltv_link_session_payload_decode(LTV_LINK_TYPE_PONG, ping_vector + 11,
+                                            8u, &nonce));
+    uint8_t bad_nonce[LTV_LINK_SESSION_PAYLOAD_BYTES] = {'P','I','N','G',0,0,0,0};
+    assert(!ltv_link_session_payload_decode(LTV_LINK_TYPE_PING, bad_nonce,
+                                            sizeof(bad_nonce), &nonce));
+    assert(!ltv_link_session_payload_decode(LTV_LINK_TYPE_PING, bad_nonce,
+                                            7u, &nonce));
+
     ltv_link_tracker_t tracker = {.expected_peer_id = 2u};
     input.payload_len = 0u;
     input.sender_id = 1u;

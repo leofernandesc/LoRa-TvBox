@@ -1,9 +1,11 @@
 # Agent guidance — LoRa-TvBox RA-02 bench
 
-- Work in `feature/ra02-esp32-bench`; do not merge bench pinout or SX1278 driver into Heltec V4/SX1262 without a reviewed radio abstraction.
-- Current milestone: **stage 2B.2E**: keep previously validated locked TX FSM and FIFO diagnostics; add a fail-closed RF preflight calculation (measured conducted power, antenna gain, feed loss, uncertainty and documented regulatory/lab evidence). The default firmware has all evidence unset and must log BLOCKED. The calculation never authorizes TX and there is still no PA/TX API.
-- Before enabling RF, confirm RA-02 and antenna variants, connectors, power integrity, and the allowed radio settings for the location.
-- Keep ESP-IDF components separate from host-testable byte-level logic; validate with `./tools/test_host.sh`.
-- Do not claim ESP-IDF build or on-device validation without actually executing them.
-- Use ESP-IDF v5.5.6 `esp32` documentation, not `esp32s3` or current `latest` APIs without validation.
-- User authorized publishing consolidated project deliveries directly to this feature branch. Keep the main branch unchanged, use one coherent commit per delivery, and do not merge without authorization.
+- Work on `feature/ra02-esp32-bench`; do not modify or merge into `main`.
+- Current milestone: **2B.2L**, a manual one-PING/one-PONG session over the RA-02. The physical session still requires a separately authorized bench run; software tests are not RF evidence.
+- The normal firmware must remain TX-locked. The experimental session image requires `CONFIG_LTV_MANUAL_RF_PING` and `CONFIG_LTV_MANUAL_PING_PONG_SESSION`, then local UART commands `ARM` (NODE_B) and `START` (NODE_A). Never add TX at boot, periodic sends, or automatic retries.
+- Preserve the validated RA-02/SX1278 10 ms settling delay before `RegOpMode` readback and the existing radio profile/power unless evidence justifies a change.
+- Keep codec/session logic host-testable and independent of SX1278 registers. Keep physical radio operations in `ra02_radio`; do not spread register details into protocol code.
+- Use ESP-IDF v5.5.6 for target `esp32`. Consult the Espressif documentation MCP and verify version-specific APIs in the installed SDK.
+- Run `./tools/test_host.sh`; run `SANITIZE=1 ./tools/test_host.sh` for ASan/UBSan when session/protocol code changes. Keep per-node build and `sdkconfig` directories separate.
+- Never claim a build, flash, boot, or radio result unless it was actually run. Do not flash or transmit RF unless the current request explicitly authorizes that action.
+- Preserve local user work, `.config/`, and stashes. Publish only reviewed changes to the bench branch; no force push.
