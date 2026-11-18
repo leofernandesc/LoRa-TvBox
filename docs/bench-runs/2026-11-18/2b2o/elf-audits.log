@@ -1,0 +1,4 @@
+PASS: build/2b2o-node-a-persist: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=True; conditional NVS persistence; no host simulation symbols
+PASS: build/2b2o-node-b-persist: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=True; conditional NVS persistence; no host simulation symbols
+PASS: build/2b2o-default-node-a: esp32/4MB; manual_RF=False; SPI_diagnostic=False; queue_session=False; conditional NVS persistence; no host simulation symbols
+PASS: build/2b2o-default-node-b: esp32/4MB; manual_RF=False; SPI_diagnostic=False; queue_session=False; conditional NVS persistence; no host simulation symbols

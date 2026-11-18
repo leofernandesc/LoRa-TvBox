@@ -1,0 +1,31 @@
+Executing action: all (aliases: build)
+Running ninja in directory /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist
+Executing "ninja all"...
+[1/11] Building C object esp-idf/dtn_queue_persistence/CMakeFiles/__idf_dtn_queue_persistence.dir/dtn_queue_persistence.c.obj
+[2/11] Performing build step for 'bootloader'
+[1/1] cd /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/bootloader/esp-idf/esptool_py && /home/leofernandesc/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python /home/leofernandesc/.espressif/v5.5.6/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x1000 /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/bootloader/bootloader.bin
+Bootloader binary size 0x6590 bytes. 0xa70 bytes (9%) free.
+[3/11] No install step for 'bootloader'
+[4/11] Linking C static library esp-idf/dtn_queue_persistence/libdtn_queue_persistence.a
+[5/11] Completed 'bootloader'
+[6/11] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/manual_dtn_queue.c.obj
+[7/11] Linking C static library esp-idf/main/libmain.a
+[8/11] Generating esp-idf/esp_system/ld/sections.ld
+[9/11] Linking CXX executable lora_tvbox_ra02_bench.elf
+[10/11] Generating binary image from built executable
+esptool.py v4.13.0
+Creating esp32 image...
+Merged 2 ELF sections
+Successfully created esp32 image.
+Generated /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/lora_tvbox_ra02_bench.bin
+[11/11] cd /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/esp-idf/esptool_py && /home/leofernandesc/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python /home/leofernandesc/.espressif/v5.5.6/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/partition_table/partition-table.bin /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist/lora_tvbox_ra02_bench.bin
+lora_tvbox_ra02_bench.bin binary size 0x3dbb0 bytes. Smallest app partition is 0x100000 bytes. 0xc2450 bytes (76%) free.
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash --flash_mode dio --flash_size 4MB --flash_freq 40m 0x1000 build/2b2o-node-a-persist/bootloader/bootloader.bin 0x8000 build/2b2o-node-a-persist/partition_table/partition-table.bin 0x10000 build/2b2o-node-a-persist/lora_tvbox_ra02_bench.bin
+or from the "/home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-persist" directory
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash "@flash_args"

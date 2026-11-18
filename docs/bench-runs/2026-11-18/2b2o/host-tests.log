@@ -1,0 +1,37 @@
+PASS: SX127x SPI framing and fail-closed LoRa standby/RX policy
+PASS: constrained SX1278 RX profile / FRF / register whitelist
+PASS: experimental link codec, bounds, vectors, peer and sequence tracking
+PASS: bounded manual PING/PONG session, validation, timeout, abort and no-retry policy
+PASS: DATA/ACK wire vectors, bounds and application payload codec
+PASS: one DATA/ACK exchange, manual authorization and duplicate suppression
+PASS: DATA peer/destination/CRC/length checks and ACK identity correlation
+PASS: conflicting duplicate, no retry, ACK timeout and terminal abort
+PASS: bounded queue capacity, deterministic full result, IDs, contents and pending selection
+PASS: ACKED_VOLATILE and FAILED transitions retain payload until explicit removal
+PASS: invalid message bounds and non-wrapping per-lifetime sequence IDs
+PASS: selected queue item traverses DATA/ACK codec and FSM; matching ACK leaves a retained volatile copy
+PASS: selection alone does not send; ACK timeout marks FAILED and retains the only queued copy
+PASS: persistent queue restart restores content, states, explicit DROP and monotonic sequence
+PASS: interrupted IN_FLIGHT is durably recovered as FAILED with no automatic resend
+PASS: write failures roll back RAM mutations; DROP and invalid storage never silently erase messages
+PASS: sequence exhaustion survives restart; mismatched node/capacity preserve the snapshot without reusing IDs
+PASS: SX1278 RxDone/CRC/length classification and LF RSSI/SNR math
+PASS: dry-run TX plan, ToA estimates, bounds and deterministic PING vectors
+PASS: TX FIFO staging command guard, SPI bursts and length bounds
+PASS: RF manual command, +2 dBm PA guard, TxDone policy (HOST ONLY)
+PASS: host-sim TX FSM lock, spacing, TxDone, timeout, abort, wrap, no retry
+PASS: fail-closed RF preflight evidence, EIRP bound and unit guards (offline)
+PASS: simulated radio port, real codec/FSM and fail-closed production policy
+SIMULATED A->B planned=3 sent=3 delivered=3 valid=3 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=0 backend_errors=0 delivery_ratio=3/3 (valid/sent; 0 denominator undefined)
+SIMULATED B->A planned=3 sent=3 delivered=3 valid=3 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=0 backend_errors=0 delivery_ratio=3/3 (valid/sent; 0 denominator undefined)
+SIMULATED loss/duplicate/reorder planned=3 sent=3 delivered=4 valid=2 duplicate_or_old=2 CRC=0 malformed=0 missing=1 timeout=0 abort=0 backend_errors=0 delivery_ratio=2/3 (valid/sent; 0 denominator undefined)
+SIMULATED CRC/truncated/oversize/version/peer planned=3 sent=1 delivered=6 valid=1 duplicate_or_old=0 CRC=1 malformed=3 missing=0 timeout=0 abort=0 backend_errors=0 delivery_ratio=1/1 (valid/sent; 0 denominator undefined)
+SIMULATED missing-TxDone/deadline/no-retry planned=3 sent=1 delivered=0 valid=0 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=1 abort=0 backend_errors=0 delivery_ratio=0/1 (valid/sent; 0 denominator undefined)
+SIMULATED abort-pending planned=3 sent=1 delivered=0 valid=0 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=1 backend_errors=0 delivery_ratio=0/1 (valid/sent; 0 denominator undefined)
+SIMULATED send-failure planned=3 sent=0 delivered=0 valid=0 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=1 backend_errors=1 delivery_ratio=0/0 (valid/sent; 0 denominator undefined)
+SIMULATED init-failure planned=3 sent=0 delivered=0 valid=0 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=0 backend_errors=1 delivery_ratio=0/0 (valid/sent; 0 denominator undefined)
+SIMULATED A->B planned=3 sent=3 delivered=3 valid=3 duplicate_or_old=0 CRC=0 malformed=0 missing=0 timeout=0 abort=0 backend_errors=0 delivery_ratio=3/3 (valid/sent; 0 denominator undefined)
+PASS: deterministic bidirectional link and fault scenarios (SIMULATED, NO RF)
+PASS: 2B.2F physical RX adapter/ingress, limits, diagnostics and peer tracking (host only)
+PASS: host-only SX1278 TX shadow, IRQ/standby/failures (SIMULATED, NO RF)
+PASS: production symbol exclusion and embedded simulation compile guard

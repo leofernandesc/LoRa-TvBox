@@ -9,6 +9,7 @@ import sys
 if len(sys.argv) != 3:
     raise SystemExit('usage: audit_firmware.py BUILD_DIR XTENSA_NM')
 build = pathlib.Path(sys.argv[1])
+repo_root = pathlib.Path(__file__).resolve().parent.parent
 commands = json.loads((build / 'compile_commands.json').read_text())
 assert not any('LTV_BENCH_HOST_TX_SIM_ONLY' in c['command'] for c in commands)
 result = subprocess.run([sys.argv[2], '-g', str(build / 'lora_tvbox_ra02_bench.elf')],
@@ -43,7 +44,16 @@ if queue_session:
     assert capacity and 1 <= int(capacity.group(1)) <= 4
     assert 'ltv_manual_dtn_queue_run' in result.stdout
     assert 'ltv_manual_send_one_packet' in result.stdout
+    assert 'ltv_dtn_queue_nvs_open' in result.stdout
+    assert 'ltv_dtn_queue_persistence_open' in result.stdout
+    assert 'ltv_dtn_queue_snapshot_decode' in result.stdout
+    assert 'nvs_flash_init' in result.stdout
+    assert 'nvs_set_blob' in result.stdout
+    assert 'nvs_commit' in result.stdout
+    nvs_backend = (repo_root / 'components/dtn_queue_nvs/dtn_queue_nvs.c').read_text()
+    assert 'nvs_flash_erase' not in nvs_backend
 else:
     assert 'ltv_manual_dtn_queue_run' not in result.stdout
+    assert 'ltv_dtn_queue_nvs_open' not in result.stdout
 print(f'PASS: {build}: esp32/4MB; manual_RF={manual}; SPI_diagnostic={diagnostic}; '
-      f'queue_session={queue_session}; no host simulation symbols')
+      f'queue_session={queue_session}; conditional NVS persistence; no host simulation symbols')

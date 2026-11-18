@@ -60,6 +60,16 @@ fi
 "$BIN"
 
 "${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/dtn_queue/include" \
+  -I "$ROOT/components/dtn_queue_persistence/include" \
+  "$ROOT/components/dtn_queue/dtn_queue.c" \
+  "$ROOT/components/dtn_queue_persistence/dtn_queue_snapshot.c" \
+  "$ROOT/components/dtn_queue_persistence/dtn_queue_persistence.c" \
+  "$ROOT/tests/host/test_dtn_queue_persistence.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
   -I "$ROOT/components/ra02_radio/include" \
   "$ROOT/components/ra02_radio/ra02_rx_frame.c" \
   "$ROOT/tests/host/test_ra02_rx_frame.c" -o "$BIN"
