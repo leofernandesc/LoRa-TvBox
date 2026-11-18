@@ -1,0 +1,37 @@
+Executing action: app-flash
+Running ninja in directory /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-physical
+Executing "ninja app-flash"...
+[1/2] cd /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-physical/esp-idf/esptool_py && /home/leofernandesc/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python /home/leofernandesc/.espressif/v5.5.6/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-physical/partition_table/partition-table.bin /home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-physical/lora_tvbox_ra02_bench.bin
+lora_tvbox_ra02_bench.bin binary size 0x3dbb0 bytes. Smallest app partition is 0x100000 bytes. 0xc2450 bytes (76%) free.
+[1/2] cd /home/leofernandesc/.espressif/v5.5.6/esp-idf/components/esptool_py && /usr/bin/cmake -D IDF_PATH=/home/leofernandesc/.espressif/v5.5.6/esp-idf -D "SERIAL_TOOL=/home/leofernandesc/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python;;/home/leofernandesc/.espressif/v5.5.6/esp-idf/components/esptool_py/esptool/esptool.py;--chip;esp32" -D "SERIAL_TOOL_ARGS=--before=default_reset;--after=hard_reset;write_flash;@app-flash_args" -D WORKING_DIRECTORY=/home/leofernandesc/LoRa-TvBox/build/2b2o-node-a-physical -P /home/leofernandesc/.espressif/v5.5.6/esp-idf/components/esptool_py/run_serial_tool.cmake
+esptool.py --chip esp32 -p /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0 -b 460800 --before=default_reset --after=hard_reset write_flash --flash_mode dio --flash_freq 40m --flash_size 4MB 0x10000 lora_tvbox_ra02_bench.bin
+esptool.py v4.13.0
+Serial port /dev/serial/by-path/pci-0000:00:14.0-usb-0:1:1.0-port0
+Connecting.......
+Chip is ESP32-D0WD-V3 (revision v3.1)
+Features: WiFi, BT, Dual Core, 240MHz, VRef calibration in efuse, Coding Scheme None
+Crystal is 40MHz
+MAC: [redacted]
+Uploading stub...
+Running stub...
+Stub running...
+Changing baud rate to 460800
+Changed.
+Configuring flash size...
+Flash will be erased from 0x00010000 to 0x0004dfff...
+Compressed 252848 bytes to 144827...
+Writing at 0x00010000... (11 %)
+Writing at 0x0001c010... (22 %)
+Writing at 0x00023f8f... (33 %)
+Writing at 0x00029fdc... (44 %)
+Writing at 0x00030022... (55 %)
+Writing at 0x00035c8d... (66 %)
+Writing at 0x0003c412... (77 %)
+Writing at 0x0004253b... (88 %)
+Writing at 0x00048606... (100 %)
+Wrote 252848 bytes (144827 compressed) at 0x00010000 in 3.5 seconds (effective 569.9 kbit/s)...
+Hash of data verified.
+
+Leaving...
+Hard resetting via RTS pin...
+Done

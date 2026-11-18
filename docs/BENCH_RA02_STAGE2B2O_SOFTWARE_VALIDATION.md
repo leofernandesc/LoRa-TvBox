@@ -2,7 +2,7 @@
 
 ## Escopo e classificação
 
-Esta revisão validou a persistência por teste host com backend de memória, sanitizers, builds ESP-IDF e auditorias ELF. **Validação física da NVS após reset/ciclo de alimentação: pendente.** Não houve flash em ESP32, reset de hardware, ensaio de corte de energia nem transmissão RF nesta execução.
+Esta revisão validou a persistência por teste host com backend de memória, sanitizers, builds ESP-IDF e auditorias ELF. **Na data desta execução, a validação física da NVS após reset/ciclo de alimentação estava pendente.** Ela foi concluída posteriormente no NODE_A; veja [o relatório físico de 18/11/2026](BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md). Não houve flash, reset de hardware, ensaio de corte de energia nem transmissão RF durante a execução de software descrita aqui.
 
 ESP-IDF: v5.5.6, instalado em `$HOME/.espressif/v5.5.6/esp-idf`; ferramentas isoladas em `$HOME/.espressif/lora-v5.5.6`. Target `esp32`; flash de 4 MB.
 
@@ -36,10 +36,10 @@ A primeira configuração dinâmica da dependência do componente NVS não entre
 
 A revisão completa das camadas está em [BENCH_RA02_STAGE2B2O_ENGINEERING_REVIEW.md](BENCH_RA02_STAGE2B2O_ENGINEERING_REVIEW.md). Ela registra os pontos fortes, limites atuais, dependências em relação ao SX1278, implicações de commit ambíguo, latência síncrona, endurance e semântica do ACK. A revisão corrigiu somente o rótulo de erro para snapshot acima do limite/corrompido e acrescentou teste de esgotamento de sequência e de snapshot associado a outro node ID/capacidade. Não houve mudança de frequência, potência, PA ou comportamento físico de rádio.
 
-## Limites e próxima validação
+## Limites e validação física posterior
 
-- A compilação confirma compatibilidade de API, não boot ou funcionamento físico da NVS.
-- O procedimento físico após reset está em [BENCH_RA02_STAGE2B2O_PERSISTENT_QUEUE.md](BENCH_RA02_STAGE2B2O_PERSISTENT_QUEUE.md). Ele deve adicionar dois itens, reiniciar NODE_A e verificar IDs/conteúdo/estado sem enviar RF.
+- A compilação, isoladamente, confirma compatibilidade de API, não funcionamento físico da NVS. A recuperação local foi confirmada depois no NODE_A; isso não valida cortes de energia no meio de uma gravação.
+- O procedimento executado e seus resultados estão em [BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md](BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md). O ensaio adicionou três itens ao longo das etapas, reiniciou NODE_A e confirmou recuperação sem transmitir RF.
 - Não foram medidos desgaste de flash, comportamento com corte de alimentação durante `nvs_commit`, retenção sob brownout ou recuperação de partição NVS danificada.
 - `ACKED_VOLATILE` continua registrando recebimento validado apenas em RAM no destino; nenhuma persistência remota foi adicionada.
 - O backend host injeta falha de gravação antes de atualizar o mock, mas não simula todas as situações de resultado ambíguo de flash. O código congela novas mutações após qualquer erro; se `ADD` não for confirmado, após reabertura é prudente executar `LIST` antes de repetir o comando.

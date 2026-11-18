@@ -4,7 +4,7 @@
 
 A fila local limitada continua usando o componente `dtn_queue`. Esta etapa acrescenta snapshots NVS versionados, restauração após reinicialização e commits antes de informar sucesso para `ADD`, transições de estado e `DROP`.
 
-**Estado nesta revisão: PASS em software/build; validação física após reset ou ciclo de alimentação pendente.** Nenhuma placa foi gravada nesta execução. Não houve transmissão RF.
+**Estado atual: PASS em software/build e validação física de recuperação do NODE_A após reset normal e ciclo normal de alimentação.** O relatório e os logs do ensaio estão em [BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md](BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md). Nenhuma transmissão RF foi realizada. Cortes durante `nvs_commit`, brownout, endurance e persistência no destinatário não foram validados.
 
 O escopo continua limitado a quatro mensagens por nó, com o tamanho de conteúdo aceito pelo codec DATA. Não foram acrescentados DTN completo, encaminhamento, persistência no peer, retries ou remoção automática.
 
@@ -73,16 +73,16 @@ idf.py -B build/2b2o-node-b-persist \
 
 Os perfis persistentes continuam sendo opt-in de bancada. Os firmwares padrão continuam TX-lock. Consulte [validação de software](BENCH_RA02_STAGE2B2O_SOFTWARE_VALIDATION.md) e logs em `docs/bench-runs/2026-11-18/2b2o/`.
 
-## Primeiro teste físico futuro — recuperação sem RF
+## Procedimento físico de recuperação sem RF
 
-Este teste não requer NODE_B e não envia LoRa. Gravar o perfil manual experimental somente quando uma sessão física for autorizada. Confirmar a porta NODE_A em `/dev/serial/by-path/` pelo mapeamento WROOM `usb-0:4`; usar o symlink identificado, nunca presumir `/dev/ttyUSBx`.
+Este teste não requer NODE_B e não envia LoRa. O procedimento foi executado no NODE_A em 18/11/2026; consulte o relatório físico antes de repeti-lo. Confirmar a porta NODE_A em `/dev/serial/by-path/`; usar o symlink identificado, nunca presumir `/dev/ttyUSBx`.
 
 ```bash
 # Build (comando acima) e depois, após confirmar o symlink físico:
 idf.py -B build/2b2o-node-a-persist \
-  -p /dev/serial/by-path/<symlink-confirmado-do-WROOM-usb-0:4> flash
+  -p /dev/serial/by-path/<symlink-confirmado-do-WROOM> flash
 idf.py -B build/2b2o-node-a-persist \
-  -p /dev/serial/by-path/<symlink-confirmado-do-WROOM-usb-0:4> monitor
+  -p /dev/serial/by-path/<symlink-confirmado-do-WROOM> monitor
 ```
 
 No monitor serial:

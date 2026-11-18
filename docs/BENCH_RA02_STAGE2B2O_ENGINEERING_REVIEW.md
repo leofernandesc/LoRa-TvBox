@@ -113,6 +113,6 @@ A execução física da 2B.2N foi **PASS funcional**. A ausência de readback fi
 
 ## Próximo passo recomendado
 
-Gravar apenas o perfil experimental de fila no NODE_A, acrescentar duas mensagens, verificar `LIST`, reiniciar normalmente e verificar recuperação dos IDs, estados, conteúdo e `next_sequence`, sem enviar `ARM` ou `SEND`. Esse teste valida reset normal em hardware; não caracteriza corte de alimentação no meio de escrita, endurance ou NVS sob brownout.
+Na data desta revisão, o próximo passo era validar a recuperação NVS em NODE_A sem RF. Esse ensaio foi concluído depois: três itens foram recuperados após reset normal e ciclo de alimentação, com `next_sequence=4`. Consulte [o relatório físico e os logs](BENCH_RA02_STAGE2B2O_PHYSICAL_VALIDATION_2026-11-18.md). Ainda não foram caracterizados corte de energia durante uma escrita, endurance ou brownout.
 
-**Classificação:** 2B.2N física = PASS funcional; 2B.2O software/build = PASS; 2B.2O persistência física = pendente.
+**Classificação atual:** 2B.2N física = PASS funcional; 2B.2O software/build = PASS; recuperação NVS física de NODE_A após reset e ciclo normal = PASS.
