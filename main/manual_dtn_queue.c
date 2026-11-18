@@ -1,4 +1,4 @@
-/* Manual, volatile application queue demonstration for the RA-02 bench. */
+/* Manual, NVS-backed application queue demonstration for the RA-02 bench. */
 #include "sdkconfig.h"
 #if defined(CONFIG_LTV_MANUAL_RF_PING) && \
     defined(CONFIG_LTV_MANUAL_DTN_QUEUE_SESSION)
@@ -12,9 +12,11 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "dtn_queue_nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "dtn_queue.h"
+#include "dtn_queue_persistence.h"
 #include "link_packet.h"
 #include "link_session.h"
 #include "manual_session_tx.h"
@@ -86,7 +88,7 @@ static void log_message(const ltv_dtn_message_t *message)
 static void log_queue(const ltv_dtn_queue_t *queue)
 {
     const size_t count = ltv_dtn_queue_count(queue);
-    ESP_LOGI(TAG, "Queue: count=%u capacity=%u storage=VOLATILE-RAM",
+    ESP_LOGI(TAG, "Queue: count=%u capacity=%u storage=NVS-backed",
              (unsigned)count, (unsigned)ltv_dtn_queue_capacity(queue));
     for (size_t i = 0u; i < count; ++i) {
         ltv_dtn_message_t message = {0};
@@ -128,21 +130,23 @@ static bool init_idle_session(ltv_link_session_t *session, uint16_t local_id,
     return ltv_link_session_init_data_ack(session, role, local_id, peer_id);
 }
 
-static void mark_active_message_failed(ltv_dtn_queue_t *queue,
-                                       bool *has_active_message,
-                                       ltv_dtn_message_id_t active_id)
+static ltv_dtn_persist_result_t mark_active_message_failed(
+    ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
+    bool *has_active_message, ltv_dtn_message_id_t active_id)
 {
-    if (!*has_active_message) return;
-    const ltv_dtn_queue_result_t result =
-        ltv_dtn_queue_mark_failed(queue, active_id);
-    if (result == LTV_DTN_QUEUE_OK) {
+    if (!*has_active_message) return LTV_DTN_PERSIST_OK;
+    const ltv_dtn_persist_result_t result =
+        ltv_dtn_queue_persistence_mark_failed(persistence, queue, active_id);
+    if (result == LTV_DTN_PERSIST_OK) {
         ESP_LOGW(TAG, "Message id=(%u,%" PRIu32 ") state=FAILED; retained, no retry",
                  (unsigned)active_id.origin_id, active_id.sequence);
     } else {
-        ESP_LOGE(TAG, "Could not mark message id=(%u,%" PRIu32 ") FAILED: result=%d",
-                 (unsigned)active_id.origin_id, active_id.sequence, (int)result);
+        ESP_LOGE(TAG, "Could not persist FAILED state for id=(%u,%" PRIu32 "): %s",
+                 (unsigned)active_id.origin_id, active_id.sequence,
+                 ltv_dtn_persist_result_name(result));
     }
     *has_active_message = false;
+    return result;
 }
 
 static bool reset_session(ltv_link_session_t *session, bool *session_active,
@@ -187,13 +191,18 @@ void ltv_manual_dtn_queue_run(void)
     esp_err_t ret = ESP_OK;
     bool radio_in_rx = false;
     bool uart_installed = false;
+    bool nvs_opened = false;
+    bool queue_ready = false;
     ltv_dtn_queue_t queue = {0};
+    ltv_dtn_queue_nvs_t nvs_backend = {0};
+    ltv_dtn_queue_storage_t storage = {0};
+    ltv_dtn_queue_persistence_t persistence = {0};
     ltv_link_session_t session = {0};
     bool session_active = false;
     bool has_active_message = false;
     ltv_dtn_message_id_t active_message_id = {0};
 
-    ESP_LOGW(TAG, "EXPERIMENTAL 2B.2N: role=%s node_id=%u peer=%u queue_capacity=%u",
+    ESP_LOGW(TAG, "EXPERIMENTAL 2B.2O: role=%s node_id=%u peer=%u queue_capacity=%u",
 #if defined(CONFIG_LTV_ROLE_NODE_B)
              "NODE_B",
 #else
@@ -201,17 +210,40 @@ void ltv_manual_dtn_queue_run(void)
 #endif
              (unsigned)local_id, (unsigned)peer_id, (unsigned)capacity);
     ESP_LOGW(TAG, "TX is manual only: no transmission at boot, no auto-forward, no retry");
-    ESP_LOGW(TAG, "Queue is volatile RAM; ACKED_VOLATILE does not mean durable at peer");
+    ESP_LOGW(TAG, "Queue snapshot uses local NVS; ACKED_VOLATILE still means peer validation in RAM only");
     ESP_LOGI(TAG, "UART0: ADD | LIST | STATUS <seq> | SEND <seq> | DROP <seq> | ARM | ABORT");
-    ESP_LOGI(TAG, "ADD inserts fixed sample \"LTV2B2N:QUEUED\"; IDs restart with RAM queue after reboot");
+    ESP_LOGI(TAG, "ADD inserts fixed sample \"LTV2B2N:QUEUED\"; successful mutations are committed before success");
 
     if (local_id != 1u && local_id != 2u) {
         ESP_LOGE(TAG, "Unexpected node identity; refusing queue session");
         return;
     }
-    ret = ltv_dtn_queue_init(&queue, local_id, capacity) == LTV_DTN_QUEUE_OK ?
-          ESP_OK : ESP_ERR_INVALID_ARG;
+    ret = ltv_dtn_queue_nvs_open(&nvs_backend, &storage);
     if (ret != ESP_OK) goto cleanup;
+    nvs_opened = true;
+    bool queue_loaded = false;
+    size_t interrupted_attempts = 0u;
+    const ltv_dtn_persist_result_t opened = ltv_dtn_queue_persistence_open(
+        &persistence, &queue, local_id, capacity, &storage, &queue_loaded,
+        &interrupted_attempts);
+    if (opened != LTV_DTN_PERSIST_OK) {
+        ESP_LOGE(TAG, "Queue recovery failed: %s; persistent bytes were not erased and RF service is disabled",
+                 ltv_dtn_persist_result_name(opened));
+        ret = opened == LTV_DTN_PERSIST_STORAGE_ERROR ? ESP_FAIL :
+                                                        ESP_ERR_INVALID_RESPONSE;
+        goto cleanup;
+    }
+    queue_ready = true;
+    if (queue_loaded) {
+        ESP_LOGI(TAG, "NVS queue restored: count=%u next_sequence=%" PRIu32,
+                 (unsigned)queue.count, queue.next_sequence);
+    } else {
+        ESP_LOGI(TAG, "NVS queue snapshot absent; initialized empty queue (no existing data overwritten)");
+    }
+    if (interrupted_attempts > 0u) {
+        ESP_LOGW(TAG, "Recovered %u interrupted IN_FLIGHT message(s) as FAILED; no automatic TX",
+                 (unsigned)interrupted_attempts);
+    }
 
     uint8_t version = 0u, mode = 0u;
     uint32_t frequency = 0u;
@@ -255,18 +287,20 @@ void ltv_manual_dtn_queue_run(void)
             ESP_LOGI(TAG, "UART command received: %s", command_name(command));
             if (command == RA02_MANUAL_COMMAND_ADD) {
                 ltv_dtn_message_id_t id = {0};
-                const ltv_dtn_queue_result_t add = ltv_dtn_queue_enqueue(
-                    &queue, peer_id, SAMPLE_CONTENT, sizeof(SAMPLE_CONTENT) - 1u,
-                    &id);
-                if (add == LTV_DTN_QUEUE_OK) {
+                const ltv_dtn_persist_result_t add =
+                    ltv_dtn_queue_persistence_enqueue(
+                        &persistence, &queue, peer_id, SAMPLE_CONTENT,
+                        sizeof(SAMPLE_CONTENT) - 1u, &id);
+                if (add == LTV_DTN_PERSIST_OK) {
                     ESP_LOGI(TAG, "Message queued id=(%u,%" PRIu32
-                             ") destination=%u state=PENDING content_len=%u",
+                             ") destination=%u state=PENDING content_len=%u persisted=NVS",
                              (unsigned)id.origin_id, id.sequence,
                              (unsigned)peer_id,
                              (unsigned)(sizeof(SAMPLE_CONTENT) - 1u));
                 } else {
-                    ESP_LOGW(TAG, "ADD rejected: queue result=%d count=%u capacity=%u",
-                             (int)add, (unsigned)ltv_dtn_queue_count(&queue),
+                    ESP_LOGW(TAG, "ADD not committed: result=%s count=%u capacity=%u",
+                             ltv_dtn_persist_result_name(add),
+                             (unsigned)ltv_dtn_queue_count(&queue),
                              (unsigned)ltv_dtn_queue_capacity(&queue));
                 }
             } else if (command == RA02_MANUAL_COMMAND_LIST) {
@@ -274,22 +308,27 @@ void ltv_manual_dtn_queue_run(void)
             } else if (command == RA02_MANUAL_COMMAND_STATUS) {
                 print_status(&queue, local_id, serial.argument);
             } else if (command == RA02_MANUAL_COMMAND_DROP) {
-                const ltv_dtn_queue_result_t drop = ltv_dtn_queue_remove(
-                    &queue, (ltv_dtn_message_id_t){
+                const ltv_dtn_persist_result_t drop =
+                    ltv_dtn_queue_persistence_remove(
+                    &persistence, &queue, (ltv_dtn_message_id_t){
                         .origin_id = local_id,
                         .sequence = serial.argument
                     });
-                if (drop == LTV_DTN_QUEUE_OK) {
-                    ESP_LOGW(TAG, "Message removed explicitly id=(%u,%" PRIu32 ")",
+                if (drop == LTV_DTN_PERSIST_OK) {
+                    ESP_LOGW(TAG, "Message removed explicitly and NVS snapshot committed id=(%u,%" PRIu32 ")",
                              (unsigned)local_id, serial.argument);
                 } else {
-                    ESP_LOGW(TAG, "DROP rejected for seq=%" PRIu32 " result=%d",
-                             serial.argument, (int)drop);
+                    ESP_LOGW(TAG, "DROP not committed for seq=%" PRIu32 " result=%s",
+                             serial.argument, ltv_dtn_persist_result_name(drop));
                 }
             } else if (command == RA02_MANUAL_COMMAND_ABORT) {
                 if (session_active && ltv_link_session_abort(&session)) {
-                    mark_active_message_failed(&queue, &has_active_message,
-                                               active_message_id);
+                    if (mark_active_message_failed(
+                            &persistence, &queue, &has_active_message,
+                            active_message_id) != LTV_DTN_PERSIST_OK) {
+                        ret = ESP_FAIL;
+                        break;
+                    }
                     ESP_LOGW(TAG, "Session aborted; no further RF attempt in this session");
                     if (!reset_session(&session, &session_active, local_id, peer_id)) {
                         ret = ESP_ERR_INVALID_STATE;
@@ -334,21 +373,22 @@ void ltv_manual_dtn_queue_run(void)
                                    message.id.sequence, message.content,
                                    message.content_len, &data)) {
                         ESP_LOGE(TAG, "Session start rejected; queue unchanged and no TX");
-                    } else if (ltv_dtn_queue_mark_in_flight(&queue, id) !=
-                               LTV_DTN_QUEUE_OK) {
+                    } else if (ltv_dtn_queue_persistence_mark_in_flight(
+                                   &persistence, &queue, id) !=
+                               LTV_DTN_PERSIST_OK) {
                         (void)ltv_link_session_abort(&session);
                         if (!reset_session(&session, &session_active,
                                            local_id, peer_id)) {
                             ret = ESP_ERR_INVALID_STATE;
                             break;
                         }
-                        ESP_LOGE(TAG, "Queue state changed before attempt; no TX");
+                        ESP_LOGE(TAG, "Could not commit IN_FLIGHT before TX; no RF attempt");
                     } else {
                         session_active = true;
                         has_active_message = true;
                         active_message_id = id;
                         ESP_LOGW(TAG, "Manual SEND selected id=(%u,%" PRIu32
-                                 ") destination=%u content_len=%u; one attempt only",
+                                 ") destination=%u content_len=%u state=IN_FLIGHT persisted=NVS; one attempt only",
                                  (unsigned)id.origin_id, id.sequence,
                                  (unsigned)message.destination_id,
                                  (unsigned)message.content_len);
@@ -361,10 +401,13 @@ void ltv_manual_dtn_queue_run(void)
                         } else {
                             (void)ltv_link_session_tx_failed(
                                 &session, sent.result == ESP_ERR_TIMEOUT);
-                            mark_active_message_failed(&queue, &has_active_message,
-                                                       active_message_id);
+                            const ltv_dtn_persist_result_t failed =
+                                mark_active_message_failed(
+                                    &persistence, &queue, &has_active_message,
+                                    active_message_id);
                             ret = sent.result == ESP_OK ? ESP_ERR_INVALID_STATE :
                                                           sent.result;
+                            if (failed != LTV_DTN_PERSIST_OK) ret = ESP_FAIL;
                             break;
                         }
                     }
@@ -382,8 +425,12 @@ void ltv_manual_dtn_queue_run(void)
                                     &radio_event);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "RA-02 RX poll failed: %s", esp_err_to_name(ret));
-            mark_active_message_failed(&queue, &has_active_message,
-                                       active_message_id);
+            if (mark_active_message_failed(&persistence, &queue,
+                                           &has_active_message,
+                                           active_message_id) !=
+                LTV_DTN_PERSIST_OK) {
+                ESP_LOGE(TAG, "Could not persist interrupted message state");
+            }
             break;
         }
         ltv_radio_event_t event = {0};
@@ -399,15 +446,15 @@ void ltv_manual_dtn_queue_run(void)
                 log_received_data(&event);
             } else if (rx_result == LTV_LINK_SESSION_RX_ACK_ACCEPTED) {
                 if (!has_active_message ||
-                    ltv_dtn_queue_mark_acked_volatile(&queue,
-                                                      active_message_id) !=
-                        LTV_DTN_QUEUE_OK) {
-                    ESP_LOGE(TAG, "Matching ACK accepted by session but queue transition failed");
+                    ltv_dtn_queue_persistence_mark_acked_volatile(
+                        &persistence, &queue, active_message_id) !=
+                        LTV_DTN_PERSIST_OK) {
+                    ESP_LOGE(TAG, "Matching ACK accepted, but local ACKED_VOLATILE snapshot was not committed; message remains IN_FLIGHT in RAM");
                     ret = ESP_ERR_INVALID_STATE;
                     break;
                 }
                 ESP_LOGI(TAG, "ACK VALID: message id=(%u,%" PRIu32
-                         ") state=ACKED_VOLATILE; message retained",
+                         ") state=ACKED_VOLATILE; message retained; NVS snapshot committed",
                          (unsigned)active_message_id.origin_id,
                          active_message_id.sequence);
                 has_active_message = false;
@@ -416,8 +463,11 @@ void ltv_manual_dtn_queue_run(void)
                          (int)rx_result, radio_event.irq);
             }
             if (session.state == LTV_LINK_SESSION_ERROR) {
-                mark_active_message_failed(&queue, &has_active_message,
-                                           active_message_id);
+                if (mark_active_message_failed(
+                        &persistence, &queue, &has_active_message,
+                        active_message_id) != LTV_DTN_PERSIST_OK) {
+                    ESP_LOGE(TAG, "Could not persist message failure after session error");
+                }
                 ret = ESP_ERR_INVALID_RESPONSE;
                 break;
             }
@@ -444,8 +494,12 @@ void ltv_manual_dtn_queue_run(void)
 
             if (ltv_link_session_is_terminal(&session)) {
                 if (session.state == LTV_LINK_SESSION_TIMEOUT) {
-                    mark_active_message_failed(&queue, &has_active_message,
-                                               active_message_id);
+                    if (mark_active_message_failed(
+                            &persistence, &queue, &has_active_message,
+                            active_message_id) != LTV_DTN_PERSIST_OK) {
+                        ret = ESP_FAIL;
+                        break;
+                    }
                     ESP_LOGW(TAG, "Session timeout; message retained, no automatic retry");
                 }
                 ESP_LOGI(TAG, "Session terminal state=%d; ready for explicit next command",
@@ -483,12 +537,14 @@ cleanup:
             if (ret == ESP_OK) ret = stop_result;
         }
     }
-    log_queue(&queue);
+    if (queue_ready) log_queue(&queue);
+    else ESP_LOGE(TAG, "Queue unavailable; stored NVS bytes were left untouched");
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Manual queue service ended with %s", esp_err_to_name(ret));
     }
     ra02_radio_deinit();
-    ESP_LOGI(TAG, "Queue service ended; RAM contents are lost on reset/power-off");
+    if (nvs_opened) ltv_dtn_queue_nvs_close(&nvs_backend);
+    ESP_LOGI(TAG, "Queue service ended; local state is NVS-backed; ACKED_VOLATILE remains peer RAM validation only");
 }
 
 #endif
