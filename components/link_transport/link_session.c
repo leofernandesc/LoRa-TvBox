@@ -12,6 +12,47 @@ static uint64_t deadline_after(uint64_t now_us, uint64_t interval_us)
     return UINT64_MAX - now_us < interval_us ? UINT64_MAX : now_us + interval_us;
 }
 
+static bool session_init_mode(ltv_link_session_t *session,
+                              ltv_link_session_role_t role,
+                              uint16_t local_id, uint16_t expected_peer_id,
+                              ltv_link_session_exchange_t exchange)
+{
+    if (session == NULL ||
+        (role != LTV_LINK_SESSION_INITIATOR &&
+         role != LTV_LINK_SESSION_RESPONDER) ||
+        (exchange != LTV_LINK_SESSION_PING_PONG &&
+         exchange != LTV_LINK_SESSION_DATA_ACK) ||
+        local_id == 0u || expected_peer_id == 0u ||
+        local_id == expected_peer_id) return false;
+    *session = (ltv_link_session_t){
+        .role = role,
+        .exchange = exchange,
+        .state = LTV_LINK_SESSION_IDLE,
+        .local_id = local_id,
+        .expected_peer_id = expected_peer_id,
+        .sequence = exchange == LTV_LINK_SESSION_PING_PONG ? SESSION_SEQUENCE : 0u,
+        .initialized = true
+    };
+    return true;
+}
+
+bool ltv_link_session_init(ltv_link_session_t *session,
+                           ltv_link_session_role_t role,
+                           uint16_t local_id, uint16_t expected_peer_id)
+{
+    return session_init_mode(session, role, local_id, expected_peer_id,
+                             LTV_LINK_SESSION_PING_PONG);
+}
+
+bool ltv_link_session_init_data_ack(ltv_link_session_t *session,
+                                    ltv_link_session_role_t role,
+                                    uint16_t local_id,
+                                    uint16_t expected_peer_id)
+{
+    return session_init_mode(session, role, local_id, expected_peer_id,
+                             LTV_LINK_SESSION_DATA_ACK);
+}
+
 bool ltv_link_session_is_terminal(const ltv_link_session_t *session)
 {
     if (session == NULL || !session->initialized) return true;
@@ -19,25 +60,6 @@ bool ltv_link_session_is_terminal(const ltv_link_session_t *session)
            session->state == LTV_LINK_SESSION_TIMEOUT ||
            session->state == LTV_LINK_SESSION_ABORTED ||
            session->state == LTV_LINK_SESSION_ERROR;
-}
-
-bool ltv_link_session_init(ltv_link_session_t *session,
-                           ltv_link_session_role_t role,
-                           uint16_t local_id, uint16_t expected_peer_id)
-{
-    if (session == NULL ||
-        (role != LTV_LINK_SESSION_INITIATOR &&
-         role != LTV_LINK_SESSION_RESPONDER) ||
-        local_id == 0u || expected_peer_id == 0u ||
-        local_id == expected_peer_id) return false;
-    *session = (ltv_link_session_t){
-        .role = role,
-        .state = LTV_LINK_SESSION_IDLE,
-        .local_id = local_id,
-        .expected_peer_id = expected_peer_id,
-        .initialized = true
-    };
-    return true;
 }
 
 bool ltv_link_session_arm(ltv_link_session_t *session, uint64_t now_us,
@@ -58,6 +80,7 @@ bool ltv_link_session_start(ltv_link_session_t *session, uint32_t nonce,
                             ltv_link_packet_t *ping)
 {
     if (session == NULL || ping == NULL || !session->initialized ||
+        session->exchange != LTV_LINK_SESSION_PING_PONG ||
         session->role != LTV_LINK_SESSION_INITIATOR ||
         session->state != LTV_LINK_SESSION_IDLE || nonce == 0u) return false;
     *ping = (ltv_link_packet_t){
@@ -71,6 +94,43 @@ bool ltv_link_session_start(ltv_link_session_t *session, uint32_t nonce,
         return false;
     }
     session->nonce = nonce;
+    session->sequence = SESSION_SEQUENCE;
+    session->message_origin_id = session->local_id;
+    session->message_destination_id = session->expected_peer_id;
+    session->tx_attempts = 1u;
+    session->state = LTV_LINK_SESSION_TX_ACTIVE;
+    return true;
+}
+
+bool ltv_link_session_start_data_ack(ltv_link_session_t *session,
+                                     uint16_t destination_id,
+                                     uint32_t sequence,
+                                     const uint8_t *content,
+                                     size_t content_len,
+                                     ltv_link_packet_t *data)
+{
+    if (session == NULL || data == NULL || !session->initialized ||
+        session->exchange != LTV_LINK_SESSION_DATA_ACK ||
+        session->role != LTV_LINK_SESSION_INITIATOR ||
+        session->state != LTV_LINK_SESSION_IDLE || sequence == 0u ||
+        destination_id != session->expected_peer_id) return false;
+
+    *data = (ltv_link_packet_t){
+        .type = LTV_LINK_TYPE_DATA,
+        .sender_id = session->local_id,
+        .sequence = sequence
+    };
+    if (!ltv_link_data_payload_encode(destination_id, content, content_len,
+                                      data->payload, sizeof(data->payload),
+                                      &data->payload_len)) {
+        memset(data, 0, sizeof(*data));
+        return false;
+    }
+    session->sequence = sequence;
+    session->message_origin_id = session->local_id;
+    session->message_destination_id = destination_id;
+    session->request_payload_len = data->payload_len;
+    memcpy(session->request_payload, data->payload, data->payload_len);
     session->tx_attempts = 1u;
     session->state = LTV_LINK_SESSION_TX_ACTIVE;
     return true;
@@ -88,6 +148,10 @@ static ltv_link_session_rx_result_t reject(ltv_link_session_t *session,
     case LTV_LINK_SESSION_RX_REJECT_PEER: ++session->rejected_peer; break;
     case LTV_LINK_SESSION_RX_REJECT_SEQUENCE: ++session->rejected_sequence; break;
     case LTV_LINK_SESSION_RX_REJECT_NONCE: ++session->rejected_nonce; break;
+    case LTV_LINK_SESSION_RX_REJECT_DESTINATION:
+        ++session->rejected_destination; break;
+    case LTV_LINK_SESSION_RX_REJECT_MESSAGE_ID:
+        ++session->rejected_message_id; break;
     case LTV_LINK_SESSION_RX_REJECT_STATE: ++session->rejected_state; break;
     default: break;
     }
@@ -97,11 +161,32 @@ static ltv_link_session_rx_result_t reject(ltv_link_session_t *session,
 static void expire_before_receive(ltv_link_session_t *session, uint64_t now_us)
 {
     if ((session->state == LTV_LINK_SESSION_ARMED ||
-         session->state == LTV_LINK_SESSION_WAIT_PONG) &&
+         session->state == LTV_LINK_SESSION_WAIT_PONG ||
+         session->state == LTV_LINK_SESSION_WAIT_ACK) &&
         now_us >= session->deadline_us) {
         session->authorization_armed = false;
         session->state = LTV_LINK_SESSION_TIMEOUT;
     }
+}
+
+static uint8_t expected_rx_type(const ltv_link_session_t *session)
+{
+    if (session->exchange == LTV_LINK_SESSION_DATA_ACK) {
+        return session->role == LTV_LINK_SESSION_RESPONDER ?
+               LTV_LINK_TYPE_DATA : LTV_LINK_TYPE_ACK;
+    }
+    return session->role == LTV_LINK_SESSION_RESPONDER ?
+           LTV_LINK_TYPE_PING : LTV_LINK_TYPE_PONG;
+}
+
+static bool same_request_payload(const ltv_link_session_t *session,
+                                 const ltv_link_packet_t *packet)
+{
+    return packet->sequence == session->sequence &&
+           packet->sender_id == session->message_origin_id &&
+           packet->payload_len == session->request_payload_len &&
+           memcmp(packet->payload, session->request_payload,
+                  packet->payload_len) == 0;
 }
 
 ltv_link_session_rx_result_t ltv_link_session_receive(
@@ -145,80 +230,147 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
         return reject(session, LTV_LINK_SESSION_RX_REJECT_FRAME);
     if (packet.sender_id != session->expected_peer_id)
         return reject(session, LTV_LINK_SESSION_RX_REJECT_PEER);
-    if (packet.sequence != SESSION_SEQUENCE)
-        return reject(session, LTV_LINK_SESSION_RX_REJECT_SEQUENCE);
-
-    const uint8_t expected_type = session->role == LTV_LINK_SESSION_RESPONDER ?
-                                  LTV_LINK_TYPE_PING : LTV_LINK_TYPE_PONG;
-    if (packet.type != expected_type)
+    if (packet.type != expected_rx_type(session))
         return reject(session, LTV_LINK_SESSION_RX_REJECT_TYPE);
+
     uint32_t nonce = 0u;
-    if (!ltv_link_session_payload_decode(packet.type, packet.payload,
-                                         packet.payload_len, &nonce)) {
-        return reject(session, LTV_LINK_SESSION_RX_REJECT_NONCE);
+    ltv_link_data_payload_t data_payload = {0};
+    if (session->exchange == LTV_LINK_SESSION_PING_PONG) {
+        if (packet.sequence != SESSION_SEQUENCE)
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_SEQUENCE);
+        if (!ltv_link_session_payload_decode(packet.type, packet.payload,
+                                             packet.payload_len, &nonce)) {
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_NONCE);
+        }
+    } else if (session->role == LTV_LINK_SESSION_RESPONDER) {
+        if (packet.payload_len <= LTV_LINK_DATA_DESTINATION_BYTES)
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_LENGTH);
+        const uint16_t destination = ((uint16_t)packet.payload[0] << 8) |
+                                     (uint16_t)packet.payload[1];
+        if (destination == 0u || destination != session->local_id)
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_DESTINATION);
+        if (!ltv_link_data_payload_decode(packet.payload, packet.payload_len,
+                                         &data_payload)) {
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_LENGTH);
+        }
+    } else {
+        uint16_t data_origin = 0u;
+        if (!ltv_link_ack_payload_decode(packet.payload, packet.payload_len,
+                                         &data_origin)) {
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_LENGTH);
+        }
+        if (data_origin != session->local_id)
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_MESSAGE_ID);
+        if (packet.sequence != session->sequence)
+            return reject(session, LTV_LINK_SESSION_RX_REJECT_SEQUENCE);
     }
 
     if (session->role == LTV_LINK_SESSION_RESPONDER) {
         if (session->state == LTV_LINK_SESSION_ARMED &&
             session->authorization_armed && session->tx_attempts == 0u) {
             session->nonce = nonce;
+            session->sequence = packet.sequence;
+            session->message_origin_id = packet.sender_id;
+            session->message_destination_id = session->local_id;
+            if (session->exchange == LTV_LINK_SESSION_DATA_ACK) {
+                session->request_payload_len = packet.payload_len;
+                memcpy(session->request_payload, packet.payload,
+                       packet.payload_len);
+            }
             session->deadline_us = deadline_after(
                 now_us, LTV_LINK_SESSION_REPLY_DELAY_US);
             session->state = LTV_LINK_SESSION_RESPONSE_DELAY;
             ++session->accepted_rx;
-            return LTV_LINK_SESSION_RX_PING_ACCEPTED;
+            return session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+                   LTV_LINK_SESSION_RX_DATA_ACCEPTED :
+                   LTV_LINK_SESSION_RX_PING_ACCEPTED;
         }
-        if ((session->state == LTV_LINK_SESSION_RESPONSE_DELAY ||
-             session->state == LTV_LINK_SESSION_TX_ACTIVE ||
-             session->state == LTV_LINK_SESSION_COMPLETE) &&
-            nonce == session->nonce) {
-            ++session->duplicate_rx;
-            return LTV_LINK_SESSION_RX_DUPLICATE;
+        if (session->state == LTV_LINK_SESSION_RESPONSE_DELAY ||
+            session->state == LTV_LINK_SESSION_TX_ACTIVE ||
+            session->state == LTV_LINK_SESSION_COMPLETE) {
+            if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
+                packet.sequence == session->sequence && nonce == session->nonce) {
+                ++session->duplicate_rx;
+                return LTV_LINK_SESSION_RX_DUPLICATE;
+            }
+            if (session->exchange == LTV_LINK_SESSION_DATA_ACK &&
+                packet.sequence == session->sequence &&
+                packet.sender_id == session->message_origin_id) {
+                if (same_request_payload(session, &packet)) {
+                    ++session->duplicate_rx;
+                    return LTV_LINK_SESSION_RX_DUPLICATE;
+                }
+                return reject(session, LTV_LINK_SESSION_RX_REJECT_MESSAGE_ID);
+            }
         }
         return reject(session, LTV_LINK_SESSION_RX_REJECT_STATE);
     }
 
-    if (session->state == LTV_LINK_SESSION_WAIT_PONG) {
-        if (nonce != session->nonce)
+    const bool waiting_for_response =
+        session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+        session->state == LTV_LINK_SESSION_WAIT_ACK :
+        session->state == LTV_LINK_SESSION_WAIT_PONG;
+    if (waiting_for_response) {
+        if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
+            nonce != session->nonce) {
             return reject(session, LTV_LINK_SESSION_RX_REJECT_NONCE);
+        }
         session->state = LTV_LINK_SESSION_COMPLETE;
         ++session->accepted_rx;
-        return LTV_LINK_SESSION_RX_PONG_ACCEPTED;
+        return session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+               LTV_LINK_SESSION_RX_ACK_ACCEPTED :
+               LTV_LINK_SESSION_RX_PONG_ACCEPTED;
     }
-    if (session->state == LTV_LINK_SESSION_COMPLETE && nonce == session->nonce) {
-        ++session->duplicate_rx;
-        return LTV_LINK_SESSION_RX_DUPLICATE;
+    if (session->state == LTV_LINK_SESSION_COMPLETE) {
+        if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
+            packet.sequence == session->sequence && nonce == session->nonce) {
+            ++session->duplicate_rx;
+            return LTV_LINK_SESSION_RX_DUPLICATE;
+        }
+        if (session->exchange == LTV_LINK_SESSION_DATA_ACK &&
+            packet.sequence == session->sequence) {
+            ++session->duplicate_rx;
+            return LTV_LINK_SESSION_RX_DUPLICATE;
+        }
     }
-    if (session->nonce != 0u && nonce != session->nonce)
+    if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
+        session->nonce != 0u && nonce != session->nonce) {
         return reject(session, LTV_LINK_SESSION_RX_REJECT_NONCE);
+    }
     return reject(session, LTV_LINK_SESSION_RX_REJECT_STATE);
 }
 
 ltv_link_session_action_t ltv_link_session_poll(
-    ltv_link_session_t *session, uint64_t now_us, ltv_link_packet_t *pong)
+    ltv_link_session_t *session, uint64_t now_us, ltv_link_packet_t *reply)
 {
-    if (pong != NULL) memset(pong, 0, sizeof(*pong));
+    if (reply != NULL) memset(reply, 0, sizeof(*reply));
     if (session == NULL || !session->initialized) return LTV_LINK_SESSION_ACTION_NONE;
     expire_before_receive(session, now_us);
     if (session->state != LTV_LINK_SESSION_RESPONSE_DELAY ||
-        now_us < session->deadline_us || pong == NULL) {
+        now_us < session->deadline_us || reply == NULL) {
         return LTV_LINK_SESSION_ACTION_NONE;
     }
     if (!session->authorization_armed || session->tx_attempts != 0u ||
-        session->nonce == 0u) {
+        (session->exchange == LTV_LINK_SESSION_PING_PONG && session->nonce == 0u)) {
         session->authorization_armed = false;
         session->state = LTV_LINK_SESSION_ERROR;
         return LTV_LINK_SESSION_ACTION_NONE;
     }
-    *pong = (ltv_link_packet_t){
-        .type = LTV_LINK_TYPE_PONG,
+
+    const bool data_ack = session->exchange == LTV_LINK_SESSION_DATA_ACK;
+    *reply = (ltv_link_packet_t){
+        .type = data_ack ? LTV_LINK_TYPE_ACK : LTV_LINK_TYPE_PONG,
         .sender_id = session->local_id,
-        .sequence = SESSION_SEQUENCE,
-        .payload_len = LTV_LINK_SESSION_PAYLOAD_BYTES
+        .sequence = session->sequence,
+        .payload_len = data_ack ? LTV_LINK_ACK_PAYLOAD_BYTES :
+                                  LTV_LINK_SESSION_PAYLOAD_BYTES
     };
-    if (!ltv_link_session_payload_encode(pong->type, session->nonce,
-                                         pong->payload)) {
-        memset(pong, 0, sizeof(*pong));
+    const bool payload_ok = data_ack ?
+        ltv_link_ack_payload_encode(session->message_origin_id, reply->payload) :
+        ltv_link_session_payload_encode(reply->type, session->nonce,
+                                        reply->payload);
+    if (!payload_ok) {
+        memset(reply, 0, sizeof(*reply));
         session->authorization_armed = false;
         session->state = LTV_LINK_SESSION_ERROR;
         return LTV_LINK_SESSION_ACTION_NONE;
@@ -226,7 +378,8 @@ ltv_link_session_action_t ltv_link_session_poll(
     session->authorization_armed = false; /* consumed before physical staging */
     ++session->tx_attempts;
     session->state = LTV_LINK_SESSION_TX_ACTIVE;
-    return LTV_LINK_SESSION_ACTION_SEND_PONG;
+    return data_ack ? LTV_LINK_SESSION_ACTION_SEND_ACK :
+                      LTV_LINK_SESSION_ACTION_SEND_PONG;
 }
 
 bool ltv_link_session_tx_done(ltv_link_session_t *session, uint64_t now_us)
@@ -236,8 +389,12 @@ bool ltv_link_session_tx_done(ltv_link_session_t *session, uint64_t now_us)
         session->tx_attempts != 1u) return false;
     if (session->role == LTV_LINK_SESSION_INITIATOR) {
         session->deadline_us = deadline_after(
-            now_us, LTV_LINK_SESSION_PONG_TIMEOUT_US);
-        session->state = LTV_LINK_SESSION_WAIT_PONG;
+            now_us, session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+                    LTV_LINK_SESSION_ACK_TIMEOUT_US :
+                    LTV_LINK_SESSION_PONG_TIMEOUT_US);
+        session->state = session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+                         LTV_LINK_SESSION_WAIT_ACK :
+                         LTV_LINK_SESSION_WAIT_PONG;
     } else {
         session->state = LTV_LINK_SESSION_COMPLETE;
     }

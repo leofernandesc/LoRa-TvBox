@@ -35,6 +35,14 @@ fi
 "$BIN"
 
 "${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/link_transport/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/components/link_transport/link_session.c" \
+  "$ROOT/tests/host/test_data_ack_session.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
   -I "$ROOT/components/ra02_radio/include" \
   "$ROOT/components/ra02_radio/ra02_rx_frame.c" \
   "$ROOT/tests/host/test_ra02_rx_frame.c" -o "$BIN"

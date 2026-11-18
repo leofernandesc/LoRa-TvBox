@@ -77,6 +77,16 @@ menu "LoRa-TvBox: RA-02 bench"
             At most one PING and one PONG are attempted per boot. There is no
             TX at boot, no retry, beacon or periodic transmission.
 
+    config LTV_MANUAL_DATA_ACK_SESSION
+        bool "EXPERIMENTAL: one manual DATA/ACK session via UART0"
+        depends on LTV_MANUAL_RF_PING && !LTV_MANUAL_PING_PONG_SESSION
+        default n
+        help
+            Opt-in application-data test image. NODE_B requires ARM; NODE_A
+            requires START. It sends one fixed DATA payload and one ACK after
+            validation, with no TX at boot and no automatic retry. ACK means
+            in-memory validation only, not durable storage or DTN delivery.
+
     config LTV_BENCH_RX_SECONDS
         int "TX-locked bench RX window (seconds)"
         depends on !LTV_SPI_DIAGNOSTIC && !LTV_MANUAL_RF_PING

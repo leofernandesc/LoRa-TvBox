@@ -1,7 +1,8 @@
 /* Explicitly opted-in, one-session RA-02 bench application. */
 #include "sdkconfig.h"
 #if defined(CONFIG_LTV_MANUAL_RF_PING) && \
-    defined(CONFIG_LTV_MANUAL_PING_PONG_SESSION)
+    (defined(CONFIG_LTV_MANUAL_PING_PONG_SESSION) || \
+     defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION))
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -27,12 +28,12 @@
 #define SESSION_ARM_TIMEOUT_US (180000000u)
 
 #if defined(CONFIG_LTV_ROLE_NODE_B) && CONFIG_LTV_NODE_ID != 2
-#error "The NODE_B PING/PONG session profile requires node ID 2"
+#error "The NODE_B manual link profile requires node ID 2"
 #elif !defined(CONFIG_LTV_ROLE_NODE_B) && CONFIG_LTV_NODE_ID != 1
-#error "The NODE_A PING/PONG session profile requires node ID 1"
+#error "The NODE_A manual link profile requires node ID 1"
 #endif
 
-static const char *TAG = "ltv_ping_pong";
+static const char *TAG = "ltv_manual_link";
 
 typedef struct {
     esp_err_t result;
@@ -78,6 +79,8 @@ static const char *rx_result_name(ltv_link_session_rx_result_t result)
     case LTV_LINK_SESSION_RX_NONE: return "none";
     case LTV_LINK_SESSION_RX_PING_ACCEPTED: return "PING_ACCEPTED";
     case LTV_LINK_SESSION_RX_PONG_ACCEPTED: return "PONG_ACCEPTED";
+    case LTV_LINK_SESSION_RX_DATA_ACCEPTED: return "DATA_ACCEPTED";
+    case LTV_LINK_SESSION_RX_ACK_ACCEPTED: return "ACK_ACCEPTED";
     case LTV_LINK_SESSION_RX_DUPLICATE: return "duplicate";
     case LTV_LINK_SESSION_RX_REJECT_CRC: return "crc";
     case LTV_LINK_SESSION_RX_REJECT_LENGTH: return "length";
@@ -87,11 +90,39 @@ static const char *rx_result_name(ltv_link_session_rx_result_t result)
     case LTV_LINK_SESSION_RX_REJECT_PEER: return "peer";
     case LTV_LINK_SESSION_RX_REJECT_SEQUENCE: return "sequence";
     case LTV_LINK_SESSION_RX_REJECT_NONCE: return "nonce";
+    case LTV_LINK_SESSION_RX_REJECT_DESTINATION: return "destination";
+    case LTV_LINK_SESSION_RX_REJECT_MESSAGE_ID: return "message_id";
     case LTV_LINK_SESSION_RX_REJECT_STATE: return "state";
     case LTV_LINK_SESSION_RX_RADIO_ERROR: return "radio_error";
     case LTV_LINK_SESSION_RX_INVALID_EVENT: return "invalid_event";
     default: return "unknown";
     }
+}
+
+static const char *packet_type_name(uint8_t type)
+{
+    switch (type) {
+    case LTV_LINK_TYPE_PING: return "PING";
+    case LTV_LINK_TYPE_PONG: return "PONG";
+    case LTV_LINK_TYPE_DATA: return "DATA";
+    case LTV_LINK_TYPE_ACK: return "ACK";
+    default: return "UNKNOWN";
+    }
+}
+
+static void format_content_ascii(const ltv_link_data_payload_t *data,
+                                char *out, size_t capacity)
+{
+    if (out == NULL || capacity == 0u) return;
+    size_t n = 0u;
+    if (data != NULL) {
+        for (size_t i = 0u; i < data->content_len && n + 1u < capacity; ++i) {
+            const uint8_t c = data->content[i];
+            out[n++] = (c >= 0x20u && c <= 0x7eu && c != '"' && c != '\\') ?
+                       (char)c : '.';
+        }
+    }
+    out[n] = '\0';
 }
 
 static session_send_result_t send_one_packet(const ltv_link_packet_t *packet,
@@ -165,14 +196,34 @@ static session_send_result_t send_one_packet(const ltv_link_packet_t *packet,
     }
 
     result.physical_tx_done = true;
-    ESP_LOGI(TAG, "PHYSICAL TxDone: type=%s bytes=%u seq=%" PRIu32
-             " nonce=%08" PRIx32,
-             packet->type == LTV_LINK_TYPE_PING ? "PING" : "PONG",
-             (unsigned)frame_size, packet->sequence,
-             (uint32_t)((uint32_t)packet->payload[4] << 24 |
-                        (uint32_t)packet->payload[5] << 16 |
-                        (uint32_t)packet->payload[6] << 8 |
-                        (uint32_t)packet->payload[7]));
+    if (packet->type == LTV_LINK_TYPE_PING ||
+        packet->type == LTV_LINK_TYPE_PONG) {
+        const uint32_t nonce = ((uint32_t)packet->payload[4] << 24) |
+                               ((uint32_t)packet->payload[5] << 16) |
+                               ((uint32_t)packet->payload[6] << 8) |
+                               (uint32_t)packet->payload[7];
+        ESP_LOGI(TAG, "PHYSICAL TxDone: type=%s bytes=%u seq=%" PRIu32
+                 " nonce=%08" PRIx32,
+                 packet_type_name(packet->type), (unsigned)frame_size,
+                 packet->sequence, nonce);
+    } else if (packet->type == LTV_LINK_TYPE_DATA) {
+        ltv_link_data_payload_t data = {0};
+        if (ltv_link_data_payload_decode(packet->payload, packet->payload_len,
+                                         &data)) {
+            ESP_LOGI(TAG, "PHYSICAL TxDone: DATA bytes=%u message_id=(%u,%" PRIu32
+                     ") destination=%u content_len=%u",
+                     (unsigned)frame_size, (unsigned)packet->sender_id,
+                     packet->sequence, (unsigned)data.destination_id,
+                     (unsigned)data.content_len);
+        }
+    } else if (packet->type == LTV_LINK_TYPE_ACK) {
+        uint16_t origin = 0u;
+        if (ltv_link_ack_payload_decode(packet->payload, packet->payload_len,
+                                        &origin)) {
+            ESP_LOGI(TAG, "PHYSICAL TxDone: ACK bytes=%u for_message_id=(%u,%" PRIu32 ")",
+                     (unsigned)frame_size, (unsigned)origin, packet->sequence);
+        }
+    }
 
     result.result = ra02_radio_start_receive();
     if (result.result != ESP_OK) {
@@ -192,16 +243,18 @@ static void log_session_summary(const ltv_link_session_t *session)
              " reject_frame=%" PRIu32 " reject_version=%" PRIu32
              " reject_type=%" PRIu32 " reject_peer=%" PRIu32
              " reject_sequence=%" PRIu32 " reject_nonce=%" PRIu32
+             " reject_destination=%" PRIu32 " reject_message_id=%" PRIu32
              " reject_state=%" PRIu32,
              (int)session->state, session->tx_attempts, session->accepted_rx,
              session->duplicate_rx, session->rejected_crc,
              session->rejected_length, session->rejected_frame,
              session->rejected_version, session->rejected_type,
              session->rejected_peer, session->rejected_sequence,
-             session->rejected_nonce, session->rejected_state);
+             session->rejected_nonce, session->rejected_destination,
+             session->rejected_message_id, session->rejected_state);
 }
 
-void ltv_manual_ping_run(void)
+void ltv_manual_session_run(void)
 {
 #if defined(CONFIG_LTV_ROLE_NODE_B)
     const uint16_t expected_peer = 1u;
@@ -219,9 +272,13 @@ void ltv_manual_ping_run(void)
     bool radio_in_rx = false;
     bool uart_installed = false;
 
-    ESP_LOGW(TAG, "EXPERIMENTAL MANUAL SESSION: role=%s node_id=%u peer=%u",
+    ESP_LOGW(TAG, "EXPERIMENTAL MANUAL LINK SESSION: role=%s node_id=%u peer=%u",
              role, (unsigned)local_id, (unsigned)expected_peer);
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+    ESP_LOGW(TAG, "MODE=DATA/ACK; NO TX AT BOOT; one DATA and one ACK maximum, no retries");
+#else
     ESP_LOGW(TAG, "NO TX AT BOOT; one PING/PONG maximum, no automatic retries");
+#endif
     ESP_LOGW(TAG, "Type %s + Enter on UART0; ABORT ends the session", manual_command);
     ESP_LOGW(TAG, "Nonce is a session correlator, not authentication");
     ESP_LOGW(TAG, "PA_BOOST nominal +2 dBm conducted; not measured EIRP");
@@ -261,8 +318,14 @@ void ltv_manual_ping_run(void)
     (void)uart_flush_input(UART_NUM_0);
 
     ltv_link_session_t session = {0};
-    if (!ltv_link_session_init(&session, session_role, local_id,
-                               expected_peer)) {
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+    const bool session_initialized = ltv_link_session_init_data_ack(
+        &session, session_role, local_id, expected_peer);
+#else
+    const bool session_initialized = ltv_link_session_init(
+        &session, session_role, local_id, expected_peer);
+#endif
+    if (!session_initialized) {
         ret = ESP_ERR_INVALID_ARG;
         goto cleanup;
     }
@@ -283,26 +346,45 @@ void ltv_manual_ping_run(void)
                 command == RA02_MANUAL_COMMAND_ARM) {
                 if (ltv_link_session_arm(&session, session_now_us(),
                                          SESSION_ARM_TIMEOUT_US)) {
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+                    ESP_LOGW(TAG, "RESPONDER ARMED for one valid DATA; authorization expires in 180 s");
+#else
                     ESP_LOGW(TAG, "RESPONDER ARMED for one valid PING; authorization expires in 180 s");
+#endif
                 } else {
                     ESP_LOGW(TAG, "ARM rejected in session state=%d",
                              (int)session.state);
                 }
             } else if (session_role == LTV_LINK_SESSION_INITIATOR &&
                        command == RA02_MANUAL_COMMAND_START) {
-                ltv_link_packet_t ping = {0};
+                ltv_link_packet_t request = {0};
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+                static const uint8_t content[] = "LTV2B2M:HELLO";
+                if (!ltv_link_session_start_data_ack(
+                        &session, expected_peer, 1u, content,
+                        sizeof(content) - 1u, &request)) {
+                    ESP_LOGE(TAG, "START rejected in state=%d; no TX",
+                             (int)session.state);
+                    continue;
+                }
+                ESP_LOGW(TAG, "SESSION START: one DATA message_id=(%u,%" PRIu32
+                         ") destination=%u content=\"%s\"",
+                         (unsigned)request.sender_id, request.sequence,
+                         (unsigned)expected_peer, content);
+#else
                 uint32_t nonce = esp_random();
                 if (nonce == 0u) nonce = 1u;
-                if (!ltv_link_session_start(&session, nonce, &ping)) {
+                if (!ltv_link_session_start(&session, nonce, &request)) {
                     ESP_LOGE(TAG, "START rejected in state=%d; no TX",
                              (int)session.state);
                     continue;
                 }
                 ESP_LOGW(TAG, "SESSION START: one PING seq=%" PRIu32
                          " nonce=%08" PRIx32,
-                         ping.sequence, nonce);
+                         request.sequence, nonce);
+#endif
                 const session_send_result_t sent =
-                    send_one_packet(&ping, radio_in_rx);
+                    send_one_packet(&request, radio_in_rx);
                 radio_in_rx = sent.rx_active;
                 if (sent.result == ESP_OK && sent.physical_tx_done) {
                     if (!ltv_link_session_tx_done(&session, session_now_us())) {
@@ -310,7 +392,11 @@ void ltv_manual_ping_run(void)
                         ret = ESP_ERR_INVALID_STATE;
                         break;
                     }
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+                    ESP_LOGI(TAG, "DATA TxDone; waiting up to 2000 ms for matching ACK");
+#else
                     ESP_LOGI(TAG, "PING TxDone; waiting up to 2000 ms for matching PONG");
+#endif
                 } else {
                     (void)ltv_link_session_tx_failed(
                         &session, sent.result == ESP_ERR_TIMEOUT);
@@ -344,6 +430,46 @@ void ltv_manual_ping_run(void)
         }
         const ltv_link_session_rx_result_t rx_result =
             ltv_link_session_receive(&session, &event, session_now_us());
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+        if (rx_result == LTV_LINK_SESSION_RX_DATA_ACCEPTED ||
+            rx_result == LTV_LINK_SESSION_RX_ACK_ACCEPTED) {
+            ltv_link_packet_t decoded = {0};
+            (void)ltv_link_packet_decode(event.bytes, event.length, &decoded);
+            if (decoded.type == LTV_LINK_TYPE_DATA) {
+                ltv_link_data_payload_t data = {0};
+                char content_ascii[LTV_LINK_DATA_CONTENT_MAX + 1u] = {0};
+                if (ltv_link_data_payload_decode(decoded.payload,
+                                                 decoded.payload_len, &data)) {
+                    format_content_ascii(&data, content_ascii,
+                                         sizeof(content_ascii));
+                    ESP_LOGI(TAG, "PHYSICAL RxDone: DATA VALID peer=%u"
+                             " message_id=(%u,%" PRIu32 ") destination=%u"
+                             " content_len=%u content=\"%s\" bytes=%u crc=OK"
+                             " RSSI_q4=%d SNR_q4=%d",
+                             (unsigned)decoded.sender_id,
+                             (unsigned)decoded.sender_id, decoded.sequence,
+                             (unsigned)data.destination_id,
+                             (unsigned)data.content_len, content_ascii,
+                             (unsigned)event.length, (int)event.rssi_q4,
+                             (int)event.snr_q4);
+                }
+            } else {
+                uint16_t data_origin = 0u;
+                (void)ltv_link_ack_payload_decode(decoded.payload,
+                                                  decoded.payload_len,
+                                                  &data_origin);
+                ESP_LOGI(TAG, "PHYSICAL RxDone: ACK VALID peer=%u"
+                         " for_message_id=(%u,%" PRIu32 ") bytes=%u crc=OK"
+                         " RSSI_q4=%d SNR_q4=%d",
+                         (unsigned)decoded.sender_id, (unsigned)data_origin,
+                         decoded.sequence, (unsigned)event.length,
+                         (int)event.rssi_q4, (int)event.snr_q4);
+            }
+        } else if (rx_result != LTV_LINK_SESSION_RX_NONE) {
+            ESP_LOGW(TAG, "RX session result=%s IRQ=0x%02x",
+                     rx_result_name(rx_result), radio_event.irq);
+        }
+#else
         if (rx_result == LTV_LINK_SESSION_RX_PING_ACCEPTED ||
             rx_result == LTV_LINK_SESSION_RX_PONG_ACCEPTED) {
             ltv_link_packet_t decoded = {0};
@@ -362,16 +488,23 @@ void ltv_manual_ping_run(void)
             ESP_LOGW(TAG, "RX session result=%s IRQ=0x%02x",
                      rx_result_name(rx_result), radio_event.irq);
         }
+#endif
         if (session.state == LTV_LINK_SESSION_ERROR) {
             ret = ESP_ERR_INVALID_RESPONSE;
             break;
         }
 
-        ltv_link_packet_t pong = {0};
-        if (ltv_link_session_poll(&session, session_now_us(), &pong) ==
-            LTV_LINK_SESSION_ACTION_SEND_PONG) {
+        ltv_link_packet_t reply = {0};
+        const ltv_link_session_action_t action =
+            ltv_link_session_poll(&session, session_now_us(), &reply);
+        if (action == LTV_LINK_SESSION_ACTION_SEND_PONG ||
+            action == LTV_LINK_SESSION_ACTION_SEND_ACK) {
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+            ESP_LOGW(TAG, "Valid DATA accepted; consuming ARM for one ACK attempt");
+#else
             ESP_LOGW(TAG, "Valid PING accepted; consuming ARM for one PONG attempt");
-            const session_send_result_t sent = send_one_packet(&pong, radio_in_rx);
+#endif
+            const session_send_result_t sent = send_one_packet(&reply, radio_in_rx);
             radio_in_rx = sent.rx_active;
             if (sent.result == ESP_OK && sent.physical_tx_done) {
                 if (!ltv_link_session_tx_done(&session, session_now_us())) {
@@ -379,7 +512,11 @@ void ltv_manual_ping_run(void)
                     ret = ESP_ERR_INVALID_STATE;
                     break;
                 }
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+                ESP_LOGI(TAG, "ACK TxDone; responder session complete");
+#else
                 ESP_LOGI(TAG, "PONG TxDone; responder session complete");
+#endif
             } else {
                 (void)ltv_link_session_tx_failed(
                     &session, sent.result == ESP_ERR_TIMEOUT);
@@ -396,8 +533,8 @@ void ltv_manual_ping_run(void)
                      elapsed_us / 1000000u, (int)session.state);
         }
         /* The boot listen window bounds only the period before manual START.
-         * Once armed, ARM's own deadline applies; once started, the 2 s PONG
-         * deadline must be allowed to run even if START was near the window's end. */
+         * Once armed, ARM's own deadline applies; the bounded response deadline
+         * must be allowed to run even if START was near the window's end. */
         if (session.state == LTV_LINK_SESSION_IDLE &&
             elapsed_us >= (uint64_t)SESSION_LISTEN_MS * 1000u) break;
     }
@@ -406,21 +543,35 @@ void ltv_manual_ping_run(void)
         ESP_LOGW(TAG, "No session command accepted in 180 s; no RF attempt");
     } else if (session.state == LTV_LINK_SESSION_TIMEOUT &&
                session.role == LTV_LINK_SESSION_INITIATOR &&
-               session.tx_attempts == 1u) {
+               session.tx_attempts == 1u && ret == ESP_OK) {
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+        ESP_LOGW(TAG, "ACK timeout; session closed without retry");
+ #else
         ESP_LOGW(TAG, "PONG timeout; session closed without retry");
+ #endif
     } else if (session.state == LTV_LINK_SESSION_TIMEOUT &&
                session.role == LTV_LINK_SESSION_RESPONDER &&
                session.tx_attempts == 0u) {
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+        ESP_LOGW(TAG, "ARM authorization expired before DATA; no RF attempt");
+ #else
         ESP_LOGW(TAG, "ARM authorization expired before PING; no RF attempt");
+ #endif
     } else if (session.state == LTV_LINK_SESSION_ARMED) {
         (void)ltv_link_session_poll(&session, session_now_us(), NULL);
         if (session.state == LTV_LINK_SESSION_ARMED) {
             (void)ltv_link_session_abort(&session);
+#if defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
+            ESP_LOGW(TAG, "Listen window ended before DATA; authorization revoked");
+#else
             ESP_LOGW(TAG, "Listen window ended before PING; authorization revoked");
+#endif
         }
-    } else if (session.state == LTV_LINK_SESSION_WAIT_PONG) {
+    } else if (session.state == LTV_LINK_SESSION_WAIT_PONG ||
+               session.state == LTV_LINK_SESSION_WAIT_ACK) {
         (void)ltv_link_session_poll(&session, session_now_us(), NULL);
-        if (session.state == LTV_LINK_SESSION_WAIT_PONG) {
+        if (session.state == LTV_LINK_SESSION_WAIT_PONG ||
+            session.state == LTV_LINK_SESSION_WAIT_ACK) {
             (void)ltv_link_session_abort(&session);
             ESP_LOGW(TAG, "Session window ended; waiting stopped without retry");
         }
@@ -439,7 +590,7 @@ cleanup:
         }
     }
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "Manual PING/PONG session ended with %s", esp_err_to_name(ret));
+        ESP_LOGE(TAG, "Manual link session ended with %s", esp_err_to_name(ret));
     }
     ra02_radio_deinit();
     ESP_LOGI(TAG, "Session app ended; no automatic follow-up session");

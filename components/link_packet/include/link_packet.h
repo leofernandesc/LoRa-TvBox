@@ -13,11 +13,17 @@
 #define LTV_LINK_VERSION 1u
 #define LTV_LINK_TYPE_PING 1u
 #define LTV_LINK_TYPE_PONG 2u
+#define LTV_LINK_TYPE_DATA 3u
+#define LTV_LINK_TYPE_ACK 4u
 #define LTV_LINK_HEADER_BYTES 11u
 #define LTV_LINK_PAYLOAD_MAX 32u
 #define LTV_LINK_FRAME_MAX (LTV_LINK_HEADER_BYTES + LTV_LINK_PAYLOAD_MAX)
 #define LTV_LINK_SESSION_NONCE_BYTES 4u
 #define LTV_LINK_SESSION_PAYLOAD_BYTES (4u + LTV_LINK_SESSION_NONCE_BYTES)
+#define LTV_LINK_DATA_DESTINATION_BYTES 2u
+#define LTV_LINK_DATA_CONTENT_MAX \
+    (LTV_LINK_PAYLOAD_MAX - LTV_LINK_DATA_DESTINATION_BYTES)
+#define LTV_LINK_ACK_PAYLOAD_BYTES 2u
 
 typedef struct {
     uint8_t type;
@@ -26,6 +32,15 @@ typedef struct {
     uint8_t payload_len;
     uint8_t payload[LTV_LINK_PAYLOAD_MAX];
 } ltv_link_packet_t;
+
+/* DATA wire payload: destination_id (u16 BE), then application bytes.
+ * The outer frame payload_len makes content_len = payload_len - 2; no second
+ * length field is serialized. Message ID and origin reuse sequence/sender_id. */
+typedef struct {
+    uint16_t destination_id;
+    uint8_t content_len;
+    uint8_t content[LTV_LINK_DATA_CONTENT_MAX];
+} ltv_link_data_payload_t;
 
 typedef enum {
     LTV_LINK_DECODE_OK = 0,
@@ -49,6 +64,19 @@ bool ltv_link_session_payload_encode(uint8_t type, uint32_t nonce,
                                      uint8_t out[LTV_LINK_SESSION_PAYLOAD_BYTES]);
 bool ltv_link_session_payload_decode(uint8_t type, const uint8_t *payload,
                                      size_t length, uint32_t *nonce);
+
+bool ltv_link_data_payload_encode(uint16_t destination_id,
+                                  const uint8_t *content, size_t content_len,
+                                  uint8_t *out, size_t capacity,
+                                  uint8_t *payload_len);
+bool ltv_link_data_payload_decode(const uint8_t *payload, size_t payload_len,
+                                  ltv_link_data_payload_t *data);
+
+/* ACK references DATA message ID (data_origin_id, ACK.sequence). */
+bool ltv_link_ack_payload_encode(uint16_t data_origin_id,
+                                 uint8_t out[LTV_LINK_ACK_PAYLOAD_BYTES]);
+bool ltv_link_ack_payload_decode(const uint8_t *payload, size_t payload_len,
+                                 uint16_t *data_origin_id);
 
 typedef struct {
     uint16_t expected_peer_id;

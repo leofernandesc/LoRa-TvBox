@@ -4,8 +4,11 @@
 
 static bool valid_fields(const ltv_link_packet_t *p)
 {
+    const bool valid_type = p != NULL &&
+        (p->type == LTV_LINK_TYPE_PING || p->type == LTV_LINK_TYPE_PONG ||
+         p->type == LTV_LINK_TYPE_DATA || p->type == LTV_LINK_TYPE_ACK);
     return p != NULL &&
-           (p->type == LTV_LINK_TYPE_PING || p->type == LTV_LINK_TYPE_PONG) &&
+           valid_type &&
            p->sender_id != 0u &&
            p->sequence != 0u && p->payload_len <= LTV_LINK_PAYLOAD_MAX;
 }
@@ -55,7 +58,8 @@ ltv_link_decode_result_t ltv_link_packet_decode(const uint8_t *bytes,
         length > LTV_LINK_FRAME_MAX) return LTV_LINK_DECODE_LENGTH;
     if (bytes[0] != 0x4cu || bytes[1] != 0x54u) return LTV_LINK_DECODE_MAGIC;
     if (bytes[2] != LTV_LINK_VERSION) return LTV_LINK_DECODE_VERSION;
-    if (bytes[3] != LTV_LINK_TYPE_PING && bytes[3] != LTV_LINK_TYPE_PONG)
+    if (bytes[3] != LTV_LINK_TYPE_PING && bytes[3] != LTV_LINK_TYPE_PONG &&
+        bytes[3] != LTV_LINK_TYPE_DATA && bytes[3] != LTV_LINK_TYPE_ACK)
         return LTV_LINK_DECODE_TYPE;
 
     const uint16_t node_id = ((uint16_t)bytes[4] << 8) | (uint16_t)bytes[5];
@@ -106,6 +110,65 @@ bool ltv_link_session_payload_decode(uint8_t type, const uint8_t *payload,
                              (uint32_t)payload[7];
     if (decoded == 0u) return false;
     *nonce = decoded;
+    return true;
+}
+
+bool ltv_link_data_payload_encode(uint16_t destination_id,
+                                  const uint8_t *content, size_t content_len,
+                                  uint8_t *out, size_t capacity,
+                                  uint8_t *payload_len)
+{
+    if (payload_len != NULL) *payload_len = 0u;
+    if (destination_id == 0u || content == NULL || content_len == 0u ||
+        content_len > LTV_LINK_DATA_CONTENT_MAX || out == NULL ||
+        payload_len == NULL ||
+        capacity < LTV_LINK_DATA_DESTINATION_BYTES + content_len) {
+        return false;
+    }
+    out[0] = (uint8_t)(destination_id >> 8);
+    out[1] = (uint8_t)destination_id;
+    memcpy(out + LTV_LINK_DATA_DESTINATION_BYTES, content, content_len);
+    *payload_len = (uint8_t)(LTV_LINK_DATA_DESTINATION_BYTES + content_len);
+    return true;
+}
+
+bool ltv_link_data_payload_decode(const uint8_t *payload, size_t payload_len,
+                                  ltv_link_data_payload_t *data)
+{
+    if (data != NULL) memset(data, 0, sizeof(*data));
+    if (payload == NULL || data == NULL ||
+        payload_len <= LTV_LINK_DATA_DESTINATION_BYTES ||
+        payload_len > LTV_LINK_PAYLOAD_MAX) {
+        return false;
+    }
+    const uint16_t destination = ((uint16_t)payload[0] << 8) |
+                                 (uint16_t)payload[1];
+    const size_t content_len = payload_len - LTV_LINK_DATA_DESTINATION_BYTES;
+    if (destination == 0u || content_len > LTV_LINK_DATA_CONTENT_MAX) return false;
+    data->destination_id = destination;
+    data->content_len = (uint8_t)content_len;
+    memcpy(data->content, payload + LTV_LINK_DATA_DESTINATION_BYTES,
+           content_len);
+    return true;
+}
+
+bool ltv_link_ack_payload_encode(uint16_t data_origin_id,
+                                 uint8_t out[LTV_LINK_ACK_PAYLOAD_BYTES])
+{
+    if (data_origin_id == 0u || out == NULL) return false;
+    out[0] = (uint8_t)(data_origin_id >> 8);
+    out[1] = (uint8_t)data_origin_id;
+    return true;
+}
+
+bool ltv_link_ack_payload_decode(const uint8_t *payload, size_t payload_len,
+                                 uint16_t *data_origin_id)
+{
+    if (payload == NULL || payload_len != LTV_LINK_ACK_PAYLOAD_BYTES ||
+        data_origin_id == NULL) return false;
+    const uint16_t origin = ((uint16_t)payload[0] << 8) | (uint16_t)payload[1];
+    if (origin == 0u) return false;
+    *data_origin_id = origin;
     return true;
 }
 
