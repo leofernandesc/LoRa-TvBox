@@ -22,16 +22,22 @@ typedef enum {
     RA02_MANUAL_COMMAND_PING,
     RA02_MANUAL_COMMAND_ARM,
     RA02_MANUAL_COMMAND_START,
-    RA02_MANUAL_COMMAND_ABORT
+    RA02_MANUAL_COMMAND_ABORT,
+    RA02_MANUAL_COMMAND_ADD,
+    RA02_MANUAL_COMMAND_LIST,
+    RA02_MANUAL_COMMAND_SEND,
+    RA02_MANUAL_COMMAND_STATUS,
+    RA02_MANUAL_COMMAND_DROP
 } ra02_manual_command_t;
 
 typedef struct {
-    char line[6];
+    char line[24];
     size_t used;
+    uint32_t argument;
     bool discard;
 } ra02_manual_tx_input_t;
 
-/* Only a complete, exact line arms the manual attempt. */
+/* Exact complete commands only; SEND/STATUS/DROP take a decimal message ID. */
 ra02_manual_command_t ra02_manual_command_feed(ra02_manual_tx_input_t *input,
                                                 char ch);
 /* Backward-compatible PING-only parser used by the legacy manual image. */

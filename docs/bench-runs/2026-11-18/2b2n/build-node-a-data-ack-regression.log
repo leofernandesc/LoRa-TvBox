@@ -1,0 +1,29 @@
+Executing action: all (aliases: build)
+Running ninja in directory <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack
+Executing "ninja all"...
+[1/9] Performing build step for 'bootloader'
+[1/1] cd <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/bootloader/esp-idf/esptool_py && <HOME>/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python <HOME>/.espressif/v5.5.6/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x1000 <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/bootloader/bootloader.bin
+Bootloader binary size 0x6590 bytes. 0xa70 bytes (9%) free.
+[2/9] No install step for 'bootloader'
+[3/9] Completed 'bootloader'
+[4/9] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/manual_ping_session.c.obj
+[5/9] Linking C static library esp-idf/main/libmain.a
+[6/9] Generating esp-idf/esp_system/ld/sections.ld
+[7/9] Linking CXX executable lora_tvbox_ra02_bench.elf
+[8/9] Generating binary image from built executable
+esptool.py v4.13.0
+Creating esp32 image...
+Merged 2 ELF sections
+Successfully created esp32 image.
+Generated <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/lora_tvbox_ra02_bench.bin
+[9/9] cd <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/esp-idf/esptool_py && <HOME>/.espressif/lora-v5.5.6/python_env/idf5.5_py3.12_env/bin/python <HOME>/.espressif/v5.5.6/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/partition_table/partition-table.bin <HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack/lora_tvbox_ra02_bench.bin
+lora_tvbox_ra02_bench.bin binary size 0x37240 bytes. Smallest app partition is 0x100000 bytes. 0xc8dc0 bytes (78%) free.
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash --flash_mode dio --flash_size 4MB --flash_freq 40m 0x1000 build/2b2m-node-a-data-ack/bootloader/bootloader.bin 0x8000 build/2b2m-node-a-data-ack/partition_table/partition-table.bin 0x10000 build/2b2m-node-a-data-ack/lora_tvbox_ra02_bench.bin
+or from the "<HOME>/LoRa-TvBox/build/2b2m-node-a-data-ack" directory
+ python -m esptool --chip esp32 -b 460800 --before default_reset --after hard_reset write_flash "@flash_args"

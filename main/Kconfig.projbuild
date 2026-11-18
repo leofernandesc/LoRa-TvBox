@@ -87,6 +87,21 @@ menu "LoRa-TvBox: RA-02 bench"
             validation, with no TX at boot and no automatic retry. ACK means
             in-memory validation only, not durable storage or DTN delivery.
 
+    config LTV_MANUAL_DTN_QUEUE_SESSION
+        bool "EXPERIMENTAL: bounded RAM message queue with manual DATA/ACK"
+        depends on LTV_MANUAL_RF_PING && !LTV_MANUAL_PING_PONG_SESSION && !LTV_MANUAL_DATA_ACK_SESSION
+        default n
+        help
+            Opt-in bench queue image. ADD/LIST/STATUS/DROP inspect a volatile
+            bounded queue; SEND <sequence> starts one DATA attempt and ARM
+            authorizes one ACK. No TX at boot, retries, persistence or DTN.
+
+    config LTV_MANUAL_DTN_QUEUE_CAPACITY
+        int "Volatile bench queue capacity"
+        depends on LTV_MANUAL_DTN_QUEUE_SESSION
+        range 1 4
+        default 4
+
     config LTV_BENCH_RX_SECONDS
         int "TX-locked bench RX window (seconds)"
         depends on !LTV_SPI_DIAGNOSTIC && !LTV_MANUAL_RF_PING

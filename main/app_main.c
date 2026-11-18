@@ -29,6 +29,7 @@ void ltv_spi_diagnostic_run(void);
 #elif defined(CONFIG_LTV_MANUAL_RF_PING)
 void ltv_manual_ping_run(void);
 void ltv_manual_session_run(void);
+void ltv_manual_dtn_queue_run(void);
 #endif
 
 void app_main(void)
@@ -37,7 +38,9 @@ void app_main(void)
     ltv_spi_diagnostic_run();
 #elif defined(CONFIG_LTV_MANUAL_RF_PING)
     /* Independent, explicitly opted-in image: no dry-run loop and no TX at boot. */
-#if defined(CONFIG_LTV_MANUAL_PING_PONG_SESSION) || \
+#if defined(CONFIG_LTV_MANUAL_DTN_QUEUE_SESSION)
+    ltv_manual_dtn_queue_run();
+#elif defined(CONFIG_LTV_MANUAL_PING_PONG_SESSION) || \
     defined(CONFIG_LTV_MANUAL_DATA_ACK_SESSION)
     ltv_manual_session_run();
 #else

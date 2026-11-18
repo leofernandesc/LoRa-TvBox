@@ -4,6 +4,18 @@
 
 #include "ra02_manual_tx.h"
 
+static ra02_manual_command_t feed_line(ra02_manual_tx_input_t *input,
+                                       const char *line)
+{
+    ra02_manual_command_t command = RA02_MANUAL_COMMAND_NONE;
+    for (size_t i = 0u; line[i] != '\0'; ++i) {
+        const ra02_manual_command_t parsed =
+            ra02_manual_command_feed(input, line[i]);
+        if (parsed != RA02_MANUAL_COMMAND_NONE) command = parsed;
+    }
+    return command;
+}
+
 int main(void)
 {
     assert(ra02_manual_tx_is_command("PING\n", 5u));
@@ -66,6 +78,24 @@ int main(void)
     assert(ra02_manual_tx_irq_done(0x08u));
     assert(ra02_manual_tx_irq_done(0x48u));
     assert(RA02_MANUAL_TX_TIMEOUT_MS == 500u);
+
+    input = (ra02_manual_tx_input_t){0};
+    assert(feed_line(&input, "ADD\n") == RA02_MANUAL_COMMAND_ADD);
+    assert(feed_line(&input, "LIST\n") == RA02_MANUAL_COMMAND_LIST);
+    assert(feed_line(&input, "SEND 12\r") == RA02_MANUAL_COMMAND_SEND);
+    assert(input.argument == 12u);
+    assert(feed_line(&input, "STATUS 4294967295\n") ==
+           RA02_MANUAL_COMMAND_STATUS);
+    assert(input.argument == UINT32_MAX);
+    assert(feed_line(&input, "DROP 2\n") == RA02_MANUAL_COMMAND_DROP);
+    assert(input.argument == 2u);
+    assert(feed_line(&input, "SEND 0\n") == RA02_MANUAL_COMMAND_NONE);
+    assert(feed_line(&input, "SEND +1\n") == RA02_MANUAL_COMMAND_NONE);
+    assert(feed_line(&input, "SEND 4294967296\n") == RA02_MANUAL_COMMAND_NONE);
+    assert(feed_line(&input, "STATUS 1 extra\n") == RA02_MANUAL_COMMAND_NONE);
+    const char overlong_queue_command[] = "SEND 1234567890123456789012345\n";
+    assert(feed_line(&input, overlong_queue_command) == RA02_MANUAL_COMMAND_NONE);
+    assert(feed_line(&input, "ARM\n") == RA02_MANUAL_COMMAND_ARM);
     puts("PASS: RF manual command, +2 dBm PA guard, TxDone policy (HOST ONLY)");
     return 0;
 }

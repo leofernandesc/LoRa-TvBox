@@ -1,0 +1,6 @@
+PASS: build/2b2n-node-a-queue: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=True; no host simulation symbols
+PASS: build/2b2n-node-b-queue: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=True; no host simulation symbols
+PASS: build/2b2n-node-a-default: esp32/4MB; manual_RF=False; SPI_diagnostic=False; queue_session=False; no host simulation symbols
+PASS: build/2b2n-node-b-default: esp32/4MB; manual_RF=False; SPI_diagnostic=False; queue_session=False; no host simulation symbols
+PASS: build/2b2m-node-a-data-ack: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=False; no host simulation symbols
+PASS: build/2b2m-node-b-data-ack: esp32/4MB; manual_RF=True; SPI_diagnostic=False; queue_session=False; no host simulation symbols

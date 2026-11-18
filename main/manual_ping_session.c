@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 #include "link_packet.h"
 #include "link_session.h"
+#include "manual_session_tx.h"
 #include "ra02_manual_tx.h"
 #include "ra02_radio.h"
 #include "ra02_rx_adapter.h"
@@ -34,12 +35,6 @@
 #endif
 
 static const char *TAG = "ltv_manual_link";
-
-typedef struct {
-    esp_err_t result;
-    bool rx_active;
-    bool physical_tx_done;
-} session_send_result_t;
 
 static uint64_t session_now_us(void)
 {
@@ -69,6 +64,11 @@ static const char *command_name(ra02_manual_command_t command)
     case RA02_MANUAL_COMMAND_START: return "START";
     case RA02_MANUAL_COMMAND_ABORT: return "ABORT";
     case RA02_MANUAL_COMMAND_PING: return "PING";
+    case RA02_MANUAL_COMMAND_ADD: return "ADD";
+    case RA02_MANUAL_COMMAND_LIST: return "LIST";
+    case RA02_MANUAL_COMMAND_SEND: return "SEND";
+    case RA02_MANUAL_COMMAND_STATUS: return "STATUS";
+    case RA02_MANUAL_COMMAND_DROP: return "DROP";
     default: return "INVALID";
     }
 }
@@ -99,17 +99,6 @@ static const char *rx_result_name(ltv_link_session_rx_result_t result)
     }
 }
 
-static const char *packet_type_name(uint8_t type)
-{
-    switch (type) {
-    case LTV_LINK_TYPE_PING: return "PING";
-    case LTV_LINK_TYPE_PONG: return "PONG";
-    case LTV_LINK_TYPE_DATA: return "DATA";
-    case LTV_LINK_TYPE_ACK: return "ACK";
-    default: return "UNKNOWN";
-    }
-}
-
 static void format_content_ascii(const ltv_link_data_payload_t *data,
                                 char *out, size_t capacity)
 {
@@ -123,116 +112,6 @@ static void format_content_ascii(const ltv_link_data_payload_t *data,
         }
     }
     out[n] = '\0';
-}
-
-static session_send_result_t send_one_packet(const ltv_link_packet_t *packet,
-                                              bool radio_was_in_rx)
-{
-    session_send_result_t result = {
-        .result = ESP_ERR_INVALID_ARG,
-        .rx_active = radio_was_in_rx,
-        .physical_tx_done = false
-    };
-    if (packet == NULL) return result;
-
-    uint8_t frame[LTV_LINK_FRAME_MAX] = {0};
-    size_t frame_size = 0u;
-    if (!ltv_link_packet_encode(packet, frame, sizeof(frame), &frame_size)) {
-        ESP_LOGE(TAG, "Session packet encode failed; no RF attempt");
-        return result;
-    }
-
-    result.result = ra02_radio_stop_receive();
-    if (result.result != ESP_OK) {
-        ESP_LOGE(TAG, "RX stop before single TX attempt failed: %s",
-                 esp_err_to_name(result.result));
-        return result;
-    }
-    result.rx_active = false;
-
-    size_t verified = 0u;
-    result.result = ra02_radio_stage_tx_fifo(frame, frame_size, &verified);
-    if (result.result != ESP_OK) {
-        ESP_LOGE(TAG, "Session FIFO staging failed: %s; no retry",
-                 esp_err_to_name(result.result));
-        return result;
-    }
-    ESP_LOGI(TAG, "Session FIFO verified: bytes=%u", (unsigned)verified);
-
-    result.result = ra02_radio_manual_tx_begin();
-    if (result.result != ESP_OK) {
-        ESP_LOGE(TAG, "Session TX start failed: %s; no retry",
-                 esp_err_to_name(result.result));
-        return result;
-    }
-
-    bool done = false;
-    esp_err_t poll_result = ESP_OK;
-    for (unsigned waited = 0u; waited < RA02_MANUAL_TX_TIMEOUT_MS;
-         waited += SESSION_POLL_MS) {
-        vTaskDelay(pdMS_TO_TICKS(SESSION_POLL_MS));
-        poll_result = ra02_radio_manual_tx_poll(&done);
-        if (poll_result != ESP_OK || done) break;
-    }
-
-    const esp_err_t standby_result = ra02_radio_manual_tx_stop();
-    if (standby_result != ESP_OK) {
-        result.result = standby_result;
-        ESP_LOGE(TAG, "TX stop/standby failed: %s; radio cleanup required",
-                 esp_err_to_name(standby_result));
-        return result;
-    }
-    if (poll_result != ESP_OK) {
-        result.result = poll_result;
-        ESP_LOGE(TAG, "TxDone polling failed: %s; no retry",
-                 esp_err_to_name(poll_result));
-        return result;
-    }
-    if (!done) {
-        result.result = ESP_ERR_TIMEOUT;
-        ESP_LOGE(TAG, "TxDone timeout after %u ms; no retry",
-                 RA02_MANUAL_TX_TIMEOUT_MS);
-        return result;
-    }
-
-    result.physical_tx_done = true;
-    if (packet->type == LTV_LINK_TYPE_PING ||
-        packet->type == LTV_LINK_TYPE_PONG) {
-        const uint32_t nonce = ((uint32_t)packet->payload[4] << 24) |
-                               ((uint32_t)packet->payload[5] << 16) |
-                               ((uint32_t)packet->payload[6] << 8) |
-                               (uint32_t)packet->payload[7];
-        ESP_LOGI(TAG, "PHYSICAL TxDone: type=%s bytes=%u seq=%" PRIu32
-                 " nonce=%08" PRIx32,
-                 packet_type_name(packet->type), (unsigned)frame_size,
-                 packet->sequence, nonce);
-    } else if (packet->type == LTV_LINK_TYPE_DATA) {
-        ltv_link_data_payload_t data = {0};
-        if (ltv_link_data_payload_decode(packet->payload, packet->payload_len,
-                                         &data)) {
-            ESP_LOGI(TAG, "PHYSICAL TxDone: DATA bytes=%u message_id=(%u,%" PRIu32
-                     ") destination=%u content_len=%u",
-                     (unsigned)frame_size, (unsigned)packet->sender_id,
-                     packet->sequence, (unsigned)data.destination_id,
-                     (unsigned)data.content_len);
-        }
-    } else if (packet->type == LTV_LINK_TYPE_ACK) {
-        uint16_t origin = 0u;
-        if (ltv_link_ack_payload_decode(packet->payload, packet->payload_len,
-                                        &origin)) {
-            ESP_LOGI(TAG, "PHYSICAL TxDone: ACK bytes=%u for_message_id=(%u,%" PRIu32 ")",
-                     (unsigned)frame_size, (unsigned)origin, packet->sequence);
-        }
-    }
-
-    result.result = ra02_radio_start_receive();
-    if (result.result != ESP_OK) {
-        ESP_LOGE(TAG, "RX restore after TxDone failed: %s",
-                 esp_err_to_name(result.result));
-        return result;
-    }
-    result.rx_active = true;
-    return result;
 }
 
 static void log_session_summary(const ltv_link_session_t *session)
@@ -383,8 +262,8 @@ void ltv_manual_session_run(void)
                          " nonce=%08" PRIx32,
                          request.sequence, nonce);
 #endif
-                const session_send_result_t sent =
-                    send_one_packet(&request, radio_in_rx);
+                const ltv_manual_tx_result_t sent =
+                    ltv_manual_send_one_packet(&request, radio_in_rx);
                 radio_in_rx = sent.rx_active;
                 if (sent.result == ESP_OK && sent.physical_tx_done) {
                     if (!ltv_link_session_tx_done(&session, session_now_us())) {
@@ -409,6 +288,13 @@ void ltv_manual_session_run(void)
             } else if (command == RA02_MANUAL_COMMAND_ARM ||
                        command == RA02_MANUAL_COMMAND_START) {
                 ESP_LOGW(TAG, "%s is not valid for role %s", command_name(command), role);
+            } else if (command == RA02_MANUAL_COMMAND_ADD ||
+                       command == RA02_MANUAL_COMMAND_LIST ||
+                       command == RA02_MANUAL_COMMAND_SEND ||
+                       command == RA02_MANUAL_COMMAND_STATUS ||
+                       command == RA02_MANUAL_COMMAND_DROP) {
+                ESP_LOGW(TAG, "%s requires the separate 2B.2N queue profile",
+                         command_name(command));
             }
         }
 
@@ -504,7 +390,8 @@ void ltv_manual_session_run(void)
 #else
             ESP_LOGW(TAG, "Valid PING accepted; consuming ARM for one PONG attempt");
 #endif
-            const session_send_result_t sent = send_one_packet(&reply, radio_in_rx);
+            const ltv_manual_tx_result_t sent =
+                ltv_manual_send_one_packet(&reply, radio_in_rx);
             radio_in_rx = sent.rx_active;
             if (sent.result == ESP_OK && sent.physical_tx_done) {
                 if (!ltv_link_session_tx_done(&session, session_now_us())) {

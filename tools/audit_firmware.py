@@ -2,6 +2,7 @@
 """Fail if a built firmware contains host arming symbols or compilation flags."""
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -20,6 +21,7 @@ assert 'CONFIG_IDF_TARGET="esp32"' in cfg
 assert 'CONFIG_ESPTOOLPY_FLASHSIZE="4MB"' in cfg
 manual = 'CONFIG_LTV_MANUAL_RF_PING=y' in cfg
 diagnostic = 'CONFIG_LTV_SPI_DIAGNOSTIC=y' in cfg
+queue_session = 'CONFIG_LTV_MANUAL_DTN_QUEUE_SESSION=y' in cfg
 if diagnostic:
     assert not manual
     assert 'ltv_spi_diagnostic_run' in result.stdout
@@ -34,5 +36,14 @@ if manual:
 else:
     assert 'ra02_radio_manual_tx_begin' not in result.stdout
     assert 'ra02_radio_manual_tx_stop' not in result.stdout
+if queue_session:
+    assert manual
+    capacity = re.search(r'^CONFIG_LTV_MANUAL_DTN_QUEUE_CAPACITY=(\d+)$', cfg,
+                         re.MULTILINE)
+    assert capacity and 1 <= int(capacity.group(1)) <= 4
+    assert 'ltv_manual_dtn_queue_run' in result.stdout
+    assert 'ltv_manual_send_one_packet' in result.stdout
+else:
+    assert 'ltv_manual_dtn_queue_run' not in result.stdout
 print(f'PASS: {build}: esp32/4MB; manual_RF={manual}; SPI_diagnostic={diagnostic}; '
-      'no host simulation symbols')
+      f'queue_session={queue_session}; no host simulation symbols')

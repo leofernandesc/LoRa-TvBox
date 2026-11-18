@@ -74,5 +74,4 @@ e o [procedimento físico](BENCH_RA02_STAGE2B2M_PHYSICAL_PROCEDURE.md).
 Não há número de mensagem persistente, armazenamento, autenticação,
 criptografia, retries, descoberta, roteamento ou DTN. A sequência 1 e o
 conteúdo fixo destinam-se somente à primeira sessão de bancada. A validação
-host não demonstra recepção ou ACK físicos; a sessão física 2B.2M ainda está
-pendente.
+host não demonstra recepção ou ACK físicos; a sessão física 2B.2M passou e está registrada no relatório físico e nos logs desta etapa.

@@ -43,6 +43,23 @@ fi
 "$BIN"
 
 "${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/dtn_queue/include" \
+  "$ROOT/components/dtn_queue/dtn_queue.c" \
+  "$ROOT/tests/host/test_dtn_queue.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
+  -I "$ROOT/components/link_packet/include" \
+  -I "$ROOT/components/link_transport/include" \
+  -I "$ROOT/components/dtn_queue/include" \
+  "$ROOT/components/link_packet/link_packet.c" \
+  "$ROOT/components/link_transport/link_session.c" \
+  "$ROOT/components/dtn_queue/dtn_queue.c" \
+  "$ROOT/tests/host/test_dtn_queue_data_ack.c" -o "$BIN"
+"$BIN"
+
+"${CC:-cc}" "${FLAGS[@]}" -std=c11 -Wall -Wextra -Werror -pedantic \
   -I "$ROOT/components/ra02_radio/include" \
   "$ROOT/components/ra02_radio/ra02_rx_frame.c" \
   "$ROOT/tests/host/test_ra02_rx_frame.c" -o "$BIN"
