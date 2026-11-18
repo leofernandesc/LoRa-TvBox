@@ -1,9 +1,11 @@
 # Etapa 2B.2L — procedimento curto de bancada
 
 Este procedimento executa uma sessão controlada: NODE_B recebe `ARM`, NODE_A
-recebe `START`; há no máximo um PING e um PONG, sem retry. A sessão ainda não
-foi validada fisicamente. Execute-a quando a operação RF estiver permitida e
-sob supervisão. O perfil padrão continua com TX bloqueado.
+recebe `START`; há no máximo um PING e um PONG, sem retry. Ela passou uma vez
+em hardware físico em 17/11/2026; veja o [relatório e logs seriais]
+(BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md). Execute-a
+novamente apenas quando a operação RF estiver permitida e sob supervisão. O
+perfil padrão continua com TX bloqueado.
 
 ## Configurar e compilar
 

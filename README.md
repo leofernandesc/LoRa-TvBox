@@ -4,7 +4,7 @@
 
 > **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. A branch de bancada tem firmware ESP-IDF de diagnóstico, recepção e decodificação experimental de pacotes LoRa para RA-02; descoberta, DTN, armazenamento e gateway ainda não estão implementados.
 
-> **Etapa 2B.2A:** infraestrutura RX e polling de IRQ executados nas placas; codec e classificação passaram nos testes host. Ainda falta receber um quadro real para validar FIFO e interpretação no rádio. **TX segue desabilitado**. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md) e [resultado](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md).
+> **Etapa 2B.2A:** naquela entrega, a infraestrutura RX e o polling de IRQ foram executados nas placas, mas ainda faltava receber um quadro real. A leitura física de FIFO foi validada depois, no enlace 2B.2K e na sessão PING/PONG 2B.2L. [Ver especificação](docs/BENCH_RA02_STAGE2B2A_LINK_RX.md), [resultado original](docs/BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md) e [relatório físico 2B.2L](docs/BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md).
 
 > **Etapa 2B.2B validada em bancada:** plano de PINGs e cálculo de tempo no ar em memória, com até cinco quadros e intervalos limitados; builds e janela RX concluídos nos dois nós. **O firmware não transmite e não houve ensaio de enlace.** [Especificação e resultado do dry-run](docs/BENCH_RA02_STAGE2B2B_TX_DRYRUN.md).
 
@@ -24,7 +24,7 @@
 
 > **Etapa 2B.2K (17/11/2026):** primeiro enlace físico bidirecional concluído. NODE_A e NODE_B transmitiram um quadro manual cada; os pares registraram `TxDone` e recepção física válida com CRC, sequência, peer, payload e métricas RSSI/SNR do driver. As imagens normais continuam com TX bloqueado; a imagem manual permite uma única tentativa explícita por boot. [Relatório, procedimento e logs](docs/BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md).
 
-> **Etapa 2B.2L — sessão PING/PONG controlada:** codec PING/PONG de 19 bytes, nonce de sessão, autorização local `ARM` no NODE_B e início manual `START` no NODE_A, com um envio por nó, sem retries. A suíte host, ASan/UBSan, seis builds ESP-IDF isolados e auditorias ELF passaram. **A sessão física desta etapa ainda não foi gravada nem executada**; veja o [relatório de validação de software](docs/BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md) e o [procedimento da bancada](docs/BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+> **Etapa 2B.2L (17/11/2026):** uma sessão física PING/PONG passou entre NODE_A e NODE_B. `ARM` explícito em B e `START` manual em A produziram exatamente um PING e um PONG de 19 bytes; ambos os receptores validaram CRC, peer, sequência e nonce, e os dois transmissores receberam `TxDone`. Os rádios retornaram a standby sem retry. [Relatório e logs seriais](docs/BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md). A validação curta não caracteriza alcance nem EIRP.
 
 ## Documento principal
 

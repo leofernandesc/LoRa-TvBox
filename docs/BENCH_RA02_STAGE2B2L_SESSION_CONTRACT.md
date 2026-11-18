@@ -3,10 +3,13 @@
 Este contrato foi publicado antes da implementação para fixar o formato e os
 limites da sessão. O firmware e os testes host foram implementados e compilados
 na [validação de software 2B.2L](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md).
-Isso não habilita a configuração padrão nem constitui evidência de sessão
-física. A evidência RF anterior continua sendo o PING manual A→B e B→A da
-[2B.2K](BENCH_RA02_STAGE2B2K_FIRST_BIDIRECTIONAL_RF_LINK.md); o novo PING/PONG
-físico permanece pendente.
+Essa validação de software, por si só, não habilita a configuração padrão nem
+comprova uma sessão física. Em 17/11/2026, uma sessão física controlada também passou nos dois
+nós: um PING e um PONG correlacionado, CRC/peer/sequência/nonce válidos e
+standby restaurado. Consulte o [relatório da sessão física e logs seriais]
+(BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md). O resultado não
+habilita TX na configuração padrão nem caracteriza alcance ou conformidade
+regulatória.
 
 ## Regras de operação
 
@@ -115,9 +118,9 @@ rádio. A FSM embarcada não deve importar `LTV_BENCH_HOST_TX_SIM_ONLY`.
 - `main`: comandos locais, autorização e relatórios. Evitar loops de TX
   que possam escapar do limite por sessão.
 
-**Status:** implementação e validação de software concluídas conforme este
-contrato; a sessão física PING/PONG ainda não foi gravada nem executada. Os
-resultados de host, sanitizer, builds e auditorias estão no
-[relatório de software](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md); os
-comandos para a futura execução supervisionada estão no
-[procedimento da bancada](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+**Status:** implementação, validação host, builds independentes, auditorias
+ELF e uma sessão PING/PONG física concluídas. A evidência física limita-se à
+execução de bancada em 17/11/2026 descrita no
+[relatório](BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md). O
+[procedimento da bancada](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md) continua
+disponível para repetição.

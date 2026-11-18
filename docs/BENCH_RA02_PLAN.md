@@ -18,13 +18,13 @@ As duas antenas originais que vieram com os módulos RA-02 serão usadas nos tes
 
 ## Etapa 2B.2 — pré-TX
 
-Antes de irradiar RF, consultar a [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md). TX continua desabilitado até liberação técnica específica.
+A [revisão de potência, antenas e condições regulatórias](BENCH_RA02_STAGE2B2_RF_GATE.md) continua aberta. O firmware padrão segue com TX bloqueado; a sessão 2B.2L usou imagem experimental opt-in, comandos manuais e uma tentativa por quadro sob autorização de uso na universidade informada pelo responsável. Esse ensaio curto não fecha o gate nem valida EIRP ou conformidade.
 
 ## Etapa 2B.2A — recepção de frames (sem TX)
 
-O [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementa leitura de IRQ/FIFO e extração de RSSI/SNR, além de codec experimental independente de hardware. Builds, gravações e janela RX de 10 segundos passaram nos dois nós; ambos reportaram zero eventos e `radio_error=0`, como esperado sem transmissor. A janela e os modos foram validados em hardware, mas a leitura FIFO/interpretação física permanecem pendentes até haver um quadro real recebido. Consulte o [relatório de execução](BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md) e os [logs seriais](bench-runs/2026-11-17/).
+O [incremento de firmware](BENCH_RA02_STAGE2B2A_LINK_RX.md) implementou leitura de IRQ/FIFO e extração de RSSI/SNR, além de codec experimental independente de hardware. Builds, gravações e janela RX de 10 segundos passaram nos dois nós; naquela execução ambos reportaram zero eventos e `radio_error=0`. A validação de FIFO e interpretação física, então pendentes, foram demonstradas mais tarde por quadros reais na 2B.2K e na sessão 2B.2L. Consulte o [relatório de execução 2B.2A](BENCH_RA02_STAGE2B2A_RUN_2026-11-17.md), os [logs](bench-runs/2026-11-17/) e o [relatório físico 2B.2L](BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md).
 
-A [liberação RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) continua obrigatória antes de qualquer teste irradiado.
+A [revisão RF pré-TX](BENCH_RA02_STAGE2B2_RF_GATE.md) permanece aberta para a caracterização e os ensaios posteriores; o enlace curto 2B.2L foi realizado sob autorização universitária informada pelo responsável e não é evidência de conclusão desse gate.
 
 ## Etapa 2B.2B — preparação offline do enlace (sem TX RF)
 
@@ -32,7 +32,7 @@ O [plano dry-run](BENCH_RA02_STAGE2B2B_TX_DRYRUN.md) gera quadros PING experimen
 
 ## Etapa 2B.2C — staging de FIFO TX (sem emissão)
 
-A próxima entrega de firmware implementa uma escrita de 15 bytes na área reservada da FIFO TX (`0x80`), com verificação por SPI, somente após uma janela RX e retorno a standby. É o primeiro teste físico planejado do caminho de armazenamento de quadro na FIFO, **não** uma transmissão de rádio. Ver [especificação 2B.2C](BENCH_RA02_STAGE2B2C_TX_FIFO_STAGING.md). Build ESP-IDF e execução nas placas ainda não realizados nesta revisão. O [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md) permanece aberto.
+A [Etapa 2B.2C](BENCH_RA02_STAGE2B2C_TX_FIFO_STAGING.md) adicionou escrita SPI limitada de 15 bytes à FIFO TX em standby, com readback e retorno seguro; os dois módulos passaram essa validação física em 17/11/2026 sem emissão RF. A etapa comprovou staging da FIFO, não transmissão. O [gate RF](BENCH_RA02_STAGE2B2_RF_GATE.md) permaneceu aberto.
 
 ## Etapa 2B.2D — controlador de sessão TX, simulação host somente
 
@@ -44,7 +44,7 @@ O [novo verificador de pré-TX](BENCH_RA02_STAGE2B2E_RF_PREFLIGHT.md) exige dado
 
 ## Etapa 2B.2L — sessão PING/PONG controlada
 
-A sessão de software usa o codec e o driver RA-02 existentes: NODE_B só responde depois de `ARM`; NODE_A envia um PING apenas depois de `START`; o PONG ecoa o nonce de 32 bits. A autorização e os contadores são consumidos para uma tentativa por nó, sem retry, e os dois lados encerram em sucesso, timeout, erro ou aborto. O perfil experimental é opt-in, enquanto os firmwares padrão não contêm o caminho de TX manual. Em 17/11/2026, testes host, ASan/UBSan, seis builds independentes e auditorias ELF passaram. Nenhuma imagem foi gravada e nenhum pacote foi transmitido nesta entrega; a sessão PING/PONG física segue pendente. Consulte o [relatório de software](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md) e o [procedimento para os dois nós](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md).
+A sessão usa o codec e o driver RA-02 existentes: NODE_B só responde depois de `ARM`; NODE_A envia um PING após `START`; o PONG ecoa o nonce de 32 bits. Há no máximo uma tentativa por nó, sem retry, e ambos encerram em sucesso, timeout, erro ou aborto. Em 17/11/2026, testes host, ASan/UBSan, builds independentes e auditorias ELF passaram; depois, a imagem manual foi gravada nos dois nós e uma sessão física concluiu PING A→B e PONG B→A, com CRC, peer, sequência e nonce válidos, `TxDone` nos transmissores e retorno a standby. As imagens normais permanecem com TX bloqueado. Veja o [relatório de software](BENCH_RA02_STAGE2B2L_SOFTWARE_VALIDATION.md), o [procedimento](BENCH_RA02_STAGE2B2L_SESSION_PROCEDURE.md) e o [relatório físico e logs](BENCH_RA02_STAGE2B2L_FIRST_PHYSICAL_SESSION_2026-11-17.md).
 
 ## Hardware e conexões propostas
 
@@ -68,7 +68,7 @@ A sessão de software usa o codec e o driver RA-02 existentes: NODE_B só respon
 | Etapa | Implementação | Critério de aceite |
 |---|---|---|
 | 1 — Fundação | Projeto ESP-IDF `esp32`, GPIOs configuráveis, SPI modo 0 / 1 MHz, reset e leitura `RegVersion` | Host PASS; DevKit `0x12`; WROOM: `0x00` inicialmente e `0x12` no reteste após identificar jumper queimado |
-| 2 — Comunicação física | 2B.1 receptor RX-only; 2B.2A RX/codec; 2B.2 enlace TX/RX após gate RF | RX contínuo em ambos validado; falta exercitar FIFO com quadro real e, depois da liberação, enlace A ↔ B |
+| 2 — Comunicação física | 2B.1 RX-only; 2B.2A RX/codec; 2B.2K enlace one-shot; 2B.2L sessão PING/PONG | RX, leitura de frames reais e uma sessão física bidirecional PING/PONG passaram na bancada; caracterização RF e validação regulatória continuam fora do escopo |
 | 3 — Descoberta | Beacons, papel e identificação, sessão única, backoff | Encontrar vizinho e alternar turnos |
 | 4 — DTN | Modelo de registros, ordenação recente→antigo, buffer e mock de datalogger | Duplicatas, snapshots e interrupções testados |
 | 5 — Gateway | Confirmação somente após persistência e autenticação; integração TV Box a seguir | Nenhuma exclusão indevida, retomada após falhas |

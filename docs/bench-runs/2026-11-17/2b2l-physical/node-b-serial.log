@@ -1,0 +1,63 @@
+I (27) boot: ESP-IDF v5.5.6 2nd stage bootloader
+I (27) boot: compile time Nov 17 2026 19:46:30
+I (28) boot: chip revision: v3.1
+I (29) boot.esp32: SPI Speed      : 40MHz
+I (32) boot.esp32: SPI Mode       : DIO
+I (36) boot.esp32: SPI Flash Size : 4MB
+I (39) boot: Partition Table:
+I (42) boot: ## Label            Usage          Type ST Offset   Length
+I (48) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (55) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (61) boot:  2 factory          factory app      00 00 00010000 00100000
+I (68) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0cbbch ( 52156) map
+I (93) esp_image: segment 1: paddr=0001cbe4 vaddr=3ffb0000 size=02c10h ( 11280) load
+I (98) esp_image: segment 2: paddr=0001f7fc vaddr=40080000 size=0081ch (  2076) load
+I (99) esp_image: segment 3: paddr=00020020 vaddr=400d0020 size=169f4h ( 92660) map
+I (136) esp_image: segment 4: paddr=00036a1c vaddr=4008081c size=0fbf0h ( 64496) load
+I (162) esp_image: segment 5: paddr=00046614 vaddr=50000000 size=00020h (    32) load
+I (170) boot: Loaded app from partition at offset 0x10000
+I (178) cpu_start: Multicore app
+I (186) cpu_start: GPIO 3 and 1 are used as console UART I/O pins
+I (186) cpu_start: Pro cpu start user code
+I (186) cpu_start: cpu freq: 160000000 Hz
+I (188) app_init: Application information:
+I (192) app_init: Project name:     lora_tvbox_ra02_bench
+I (197) app_init: App version:      8f8c5dd
+I (201) app_init: Compile time:     Nov 17 2026 22:34:40
+I (206) app_init: ELF file SHA256:  86f62bfbd...
+I (210) app_init: ESP-IDF:          v5.5.6
+I (214) efuse_init: Min chip rev:     v0.0
+I (218) efuse_init: Max chip rev:     v3.99
+I (222) efuse_init: Chip rev:         v3.1
+I (226) heap_init: Initializing. RAM available for dynamic allocation:
+I (232) heap_init: At 3FFAE6E0 len 00001920 (6 KiB): DRAM
+I (237) heap_init: At 3FFB3518 len 0002CAE8 (178 KiB): DRAM
+I (242) heap_init: At 3FFE0440 len 00003AE0 (14 KiB): D/IRAM
+I (248) heap_init: At 3FFE4350 len 0001BCB0 (111 KiB): D/IRAM
+I (253) heap_init: At 4009040C len 0000FBF4 (62 KiB): IRAM
+I (260) spi_flash: detected chip: generic
+I (262) spi_flash: flash io: dio
+I (266) main_task: Started on CPU0
+I (266) main_task: Calling app_main()
+W (266) ltv_ping_pong: EXPERIMENTAL MANUAL SESSION: role=NODE_B node_id=2 peer=1
+W (276) ltv_ping_pong: NO TX AT BOOT; one PING/PONG maximum, no automatic retries
+W (286) ltv_ping_pong: Type ARM + Enter on UART0; ABORT ends the session
+W (286) ltv_ping_pong: Nonce is a session correlator, not authentication
+W (296) ltv_ping_pong: PA_BOOST nominal +2 dBm conducted; not measured EIRP
+I (366) ltv_ping_pong: Radio ready: RegVersion=0x12 standby=0x89 freq=433920000
+I (376) ltv_ping_pong: RX continuous ready; waiting for explicit ARM command/session
+I (10376) ltv_ping_pong: Session waiting: elapsed=9 s state=0
+I (20376) ltv_ping_pong: Session waiting: elapsed=19 s state=0
+I (30376) ltv_ping_pong: Session waiting: elapsed=29 s state=0
+I (40376) ltv_ping_pong: Session waiting: elapsed=39 s state=0
+I (42596) ltv_ping_pong: UART command received: ARM
+W (42596) ltv_ping_pong: RESPONDER ARMED for one valid PING; authorization expires in 180 s
+I (47556) ltv_ping_pong: PHYSICAL RxDone: PING VALID peer=1 seq=1 bytes=19 crc=OK nonce=d9597fe0 RSSI_q4=-184 SNR_q4=37
+W (47676) ltv_ping_pong: Valid PING accepted; consuming ARM for one PONG attempt
+I (47686) ltv_ping_pong: Session FIFO verified: bytes=19
+I (47766) ltv_ping_pong: PHYSICAL TxDone: type=PONG bytes=19 seq=1 nonce=d9597fe0
+I (47776) ltv_ping_pong: PONG TxDone; responder session complete
+I (47776) ltv_ping_pong: Session end: state=5 tx_attempts=1 accepted_rx=1 duplicate_rx=0 reject_crc=0 reject_length=0 reject_frame=0 reject_version=0 reject_type=0 reject_peer=0 reject_sequence=0 reject_nonce=0 reject_state=0
+I (47796) ltv_ping_pong: Session radio returned to LoRa standby
+I (47796) ltv_ping_pong: Session app ended; no automatic follow-up session
+I (47796) main_task: Returned from app_main()

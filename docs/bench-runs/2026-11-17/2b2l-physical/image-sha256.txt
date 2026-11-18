@@ -1,0 +1,2 @@
+de848ae50ff2cefd85b8568b7fbeace1c89a1d30d27a18eec032b3a165000b34  build/2b2l-node-a-session/lora_tvbox_ra02_bench.bin
+b2a5ae5f907fcfc551fd8d982dfa53f527d88e48718b0f48194e9e12cdfa1bd7  build/2b2l-node-b-session/lora_tvbox_ra02_bench.bin
