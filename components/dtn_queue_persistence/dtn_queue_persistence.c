@@ -14,6 +14,8 @@ static ltv_dtn_persist_result_t map_queue_result(ltv_dtn_queue_result_t result)
     case LTV_DTN_QUEUE_BAD_STATE: return LTV_DTN_PERSIST_BAD_STATE;
     case LTV_DTN_QUEUE_SEQUENCE_EXHAUSTED:
         return LTV_DTN_PERSIST_SEQUENCE_EXHAUSTED;
+    case LTV_DTN_QUEUE_DUPLICATE: return LTV_DTN_PERSIST_DUPLICATE;
+    case LTV_DTN_QUEUE_ID_CONFLICT: return LTV_DTN_PERSIST_ID_CONFLICT;
     default: return LTV_DTN_PERSIST_INVALID;
     }
 }
@@ -137,9 +139,30 @@ ltv_dtn_persist_result_t ltv_dtn_queue_persistence_enqueue(
     return saved;
 }
 
+ltv_dtn_persist_result_t ltv_dtn_queue_persistence_import_received(
+    ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
+    ltv_dtn_message_id_t id, uint16_t destination_id,
+    const uint8_t *content, size_t content_len)
+{
+    if (persistence == NULL || queue == NULL) return LTV_DTN_PERSIST_INVALID;
+    if (!persistence->ready) return LTV_DTN_PERSIST_NOT_READY;
+
+    ltv_dtn_queue_t candidate = *queue;
+    const ltv_dtn_queue_result_t imported =
+        ltv_dtn_queue_import_received(&candidate, id, destination_id,
+                                      content, content_len);
+    if (imported == LTV_DTN_QUEUE_DUPLICATE ||
+        imported == LTV_DTN_QUEUE_ID_CONFLICT) {
+        return map_queue_result(imported);
+    }
+    if (imported != LTV_DTN_QUEUE_OK) return map_queue_result(imported);
+    return save_candidate(persistence, queue, &candidate);
+}
+
 typedef enum {
     TRANSITION_IN_FLIGHT,
     TRANSITION_ACKED,
+    TRANSITION_ACKED_DURABLE,
     TRANSITION_FAILED
 } transition_kind_t;
 
@@ -157,6 +180,9 @@ static ltv_dtn_persist_result_t persist_transition(
         break;
     case TRANSITION_ACKED:
         result = ltv_dtn_queue_mark_acked_volatile(&candidate, id);
+        break;
+    case TRANSITION_ACKED_DURABLE:
+        result = ltv_dtn_queue_mark_acked_durable(&candidate, id);
         break;
     case TRANSITION_FAILED:
         result = ltv_dtn_queue_mark_failed(&candidate, id);
@@ -180,6 +206,14 @@ ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_acked_volatile(
     ltv_dtn_message_id_t id)
 {
     return persist_transition(persistence, queue, id, TRANSITION_ACKED);
+}
+
+ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_acked_durable(
+    ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
+    ltv_dtn_message_id_t id)
+{
+    return persist_transition(persistence, queue, id,
+                              TRANSITION_ACKED_DURABLE);
 }
 
 ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_failed(
@@ -216,6 +250,8 @@ const char *ltv_dtn_persist_result_name(ltv_dtn_persist_result_t result)
     case LTV_DTN_PERSIST_NOT_FOUND: return "NOT_FOUND";
     case LTV_DTN_PERSIST_BAD_STATE: return "BAD_STATE";
     case LTV_DTN_PERSIST_SEQUENCE_EXHAUSTED: return "SEQUENCE_EXHAUSTED";
+    case LTV_DTN_PERSIST_DUPLICATE: return "DUPLICATE_ALREADY_STORED";
+    case LTV_DTN_PERSIST_ID_CONFLICT: return "MESSAGE_ID_CONTENT_CONFLICT";
     default: return "UNKNOWN";
     }
 }

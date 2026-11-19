@@ -47,12 +47,15 @@ static uint32_t crc32_ieee(const uint8_t *bytes, size_t length)
     return ~crc;
 }
 
-static bool valid_state(uint8_t state)
+static bool valid_state(uint8_t state, uint8_t version)
 {
-    return state <= (uint8_t)LTV_DTN_MESSAGE_FAILED;
+    if (version == LTV_DTN_QUEUE_SNAPSHOT_LEGACY_VERSION) {
+        return state <= (uint8_t)LTV_DTN_MESSAGE_FAILED;
+    }
+    return state <= (uint8_t)LTV_DTN_MESSAGE_STORED_DURABLE;
 }
 
-static bool valid_queue(const ltv_dtn_queue_t *queue)
+static bool valid_queue(const ltv_dtn_queue_t *queue, uint8_t version)
 {
     if (queue == NULL || !queue->initialized || queue->local_origin_id == 0u ||
         queue->capacity == 0u || queue->capacity > LTV_DTN_QUEUE_MAX_CAPACITY ||
@@ -62,14 +65,33 @@ static bool valid_queue(const ltv_dtn_queue_t *queue)
     }
     for (size_t i = 0u; i < queue->count; ++i) {
         const ltv_dtn_message_t *message = &queue->entries[i];
-        if (message->id.origin_id != queue->local_origin_id ||
-            message->id.sequence == 0u || message->destination_id == 0u ||
-            message->destination_id == queue->local_origin_id ||
+        if (message->id.origin_id == 0u || message->id.sequence == 0u ||
+            message->destination_id == 0u ||
             message->content_len == 0u ||
             message->content_len > LTV_LINK_DATA_CONTENT_MAX ||
-            (uint32_t)message->state > (uint32_t)LTV_DTN_MESSAGE_FAILED ||
-            (!queue->sequence_exhausted &&
-             message->id.sequence >= queue->next_sequence)) {
+            !valid_state((uint8_t)message->state, version)) {
+            return false;
+        }
+        if (version == LTV_DTN_QUEUE_SNAPSHOT_LEGACY_VERSION) {
+            if (message->id.origin_id != queue->local_origin_id ||
+                message->destination_id == queue->local_origin_id ||
+                (!queue->sequence_exhausted &&
+                 message->id.sequence >= queue->next_sequence)) {
+                return false;
+            }
+        } else if (message->id.origin_id == queue->local_origin_id) {
+            if (message->destination_id == queue->local_origin_id ||
+                (message->state != LTV_DTN_MESSAGE_PENDING &&
+                 message->state != LTV_DTN_MESSAGE_IN_FLIGHT &&
+                 message->state != LTV_DTN_MESSAGE_ACKED_VOLATILE &&
+                 message->state != LTV_DTN_MESSAGE_FAILED &&
+                 message->state != LTV_DTN_MESSAGE_ACKED_DURABLE) ||
+                (!queue->sequence_exhausted &&
+                 message->id.sequence >= queue->next_sequence)) {
+                return false;
+            }
+        } else if (message->destination_id != queue->local_origin_id ||
+                   message->state != LTV_DTN_MESSAGE_STORED_DURABLE) {
             return false;
         }
         for (size_t j = 0u; j < i; ++j) {
@@ -86,7 +108,8 @@ ltv_dtn_snapshot_result_t ltv_dtn_queue_snapshot_encode(
     size_t *length)
 {
     if (length != NULL) *length = 0u;
-    if (!valid_queue(queue) || buffer == NULL || length == NULL ||
+    if (!valid_queue(queue, LTV_DTN_QUEUE_SNAPSHOT_VERSION) ||
+        buffer == NULL || length == NULL ||
         capacity < SNAPSHOT_HEADER_SIZE + SNAPSHOT_CRC_SIZE) {
         return LTV_DTN_SNAPSHOT_INVALID;
     }
@@ -146,7 +169,9 @@ ltv_dtn_snapshot_result_t ltv_dtn_queue_snapshot_decode(
     if (memcmp(buffer, SNAPSHOT_MAGIC, sizeof(SNAPSHOT_MAGIC)) != 0) {
         return LTV_DTN_SNAPSHOT_INVALID;
     }
-    if (buffer[4] != LTV_DTN_QUEUE_SNAPSHOT_VERSION) {
+    const uint8_t version = buffer[4];
+    if (version != LTV_DTN_QUEUE_SNAPSHOT_LEGACY_VERSION &&
+        version != LTV_DTN_QUEUE_SNAPSHOT_VERSION) {
         return LTV_DTN_SNAPSHOT_UNSUPPORTED_VERSION;
     }
 
@@ -192,7 +217,7 @@ ltv_dtn_snapshot_result_t ltv_dtn_queue_snapshot_decode(
         pos += 2u;
         const uint8_t state = buffer[pos++];
         message->content_len = buffer[pos++];
-        if (!valid_state(state) || message->content_len == 0u ||
+        if (!valid_state(state, version) || message->content_len == 0u ||
             message->content_len > LTV_LINK_DATA_CONTENT_MAX ||
             pos > crc_pos || message->content_len > crc_pos - pos) {
             return LTV_DTN_SNAPSHOT_INVALID;
@@ -201,7 +226,7 @@ ltv_dtn_snapshot_result_t ltv_dtn_queue_snapshot_decode(
         memcpy(message->content, &buffer[pos], message->content_len);
         pos += message->content_len;
     }
-    if (pos != crc_pos || !valid_queue(&decoded)) {
+    if (pos != crc_pos || !valid_queue(&decoded, version)) {
         return LTV_DTN_SNAPSHOT_INVALID;
     }
     *queue = decoded;

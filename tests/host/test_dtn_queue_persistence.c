@@ -82,6 +82,28 @@ static ltv_dtn_message_t get_message(const ltv_dtn_queue_t *queue,
     return message;
 }
 
+static uint32_t test_crc32(const uint8_t *bytes, size_t length)
+{
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0u; i < length; ++i) {
+        crc ^= bytes[i];
+        for (unsigned bit = 0u; bit < 8u; ++bit) {
+            const uint32_t mask = (uint32_t)-(int32_t)(crc & 1u);
+            crc = (crc >> 1) ^ (0xedb88320u & mask);
+        }
+    }
+    return ~crc;
+}
+
+static void append_crc(uint8_t *bytes, size_t *length)
+{
+    const uint32_t crc = test_crc32(bytes, *length);
+    bytes[(*length)++] = (uint8_t)crc;
+    bytes[(*length)++] = (uint8_t)(crc >> 8);
+    bytes[(*length)++] = (uint8_t)(crc >> 16);
+    bytes[(*length)++] = (uint8_t)(crc >> 24);
+}
+
 static ltv_dtn_message_id_t add(ltv_dtn_queue_persistence_t *persistence,
                                 ltv_dtn_queue_t *queue, uint16_t destination,
                                 const char *content)
@@ -337,11 +359,128 @@ static void test_sequence_exhaustion_and_profile_mismatch_are_safe(void)
     puts("PASS: sequence exhaustion survives restart; mismatched node/capacity preserve the snapshot without reusing IDs");
 }
 
+static void test_v1_snapshot_migrates_on_mutation_without_data_loss(void)
+{
+    static const uint8_t legacy_prefix[] = {
+        'L','T','V','Q', 1u,4u,1u,0u, 1u,0u, 2u,0u,0u,0u,
+        1u,0u, 1u,0u,0u,0u, 2u,0u, 0u,3u, 'O','L','D'
+    };
+    memory_store_t memory = {0};
+    memcpy(memory.bytes, legacy_prefix, sizeof(legacy_prefix));
+    memory.length = sizeof(legacy_prefix);
+    append_crc(memory.bytes, &memory.length);
+    memory.present = true;
+
+    ltv_dtn_queue_persistence_t persistence = {0};
+    ltv_dtn_queue_t queue = {0};
+    bool loaded = false;
+    size_t interrupted = 0u;
+    open_store(&persistence, &queue, &memory, &loaded, &interrupted,
+               LTV_DTN_PERSIST_OK);
+    assert(loaded && queue.count == 1u && queue.next_sequence == 2u);
+    const ltv_dtn_message_id_t legacy_id = {.origin_id = 1u, .sequence = 1u};
+    ltv_dtn_message_t restored = get_message(&queue, legacy_id);
+    assert(restored.state == LTV_DTN_MESSAGE_PENDING &&
+           restored.destination_id == 2u && restored.content_len == 3u &&
+           memcmp(restored.content, "OLD", 3u) == 0);
+
+    const ltv_dtn_message_id_t next =
+        add(&persistence, &queue, 2u, "new-after-migration");
+    assert(next.sequence == 2u && queue.next_sequence == 3u);
+    assert(memory.bytes[4] == LTV_DTN_QUEUE_SNAPSHOT_VERSION);
+    ltv_dtn_queue_persistence_t reopened = {0};
+    ltv_dtn_queue_t migrated = {0};
+    open_store(&reopened, &migrated, &memory, &loaded, &interrupted,
+               LTV_DTN_PERSIST_OK);
+    assert(loaded && migrated.count == 2u && migrated.next_sequence == 3u);
+    assert(memcmp(get_message(&migrated, legacy_id).content, "OLD", 3u) == 0);
+    assert(get_message(&migrated, next).state == LTV_DTN_MESSAGE_PENDING);
+    puts("PASS: v1 NODE_A snapshot remains readable and migrates to v2 on committed mutation");
+}
+
+static void test_inbox_commit_duplicate_conflict_and_failure(void)
+{
+    static const uint8_t content[] = "persisted-inbox";
+    memory_store_t memory = {0};
+    ltv_dtn_queue_persistence_t persistence = {0};
+    ltv_dtn_queue_t inbox = {0};
+    bool loaded = false;
+    size_t interrupted = 0u;
+    assert(open_store_as(&persistence, &inbox, &memory, 2u, 4u,
+                         &loaded, &interrupted) == LTV_DTN_PERSIST_OK);
+    const ltv_dtn_message_id_t id = {.origin_id = 1u, .sequence = 21u};
+    assert(ltv_dtn_queue_persistence_import_received(
+               &persistence, &inbox, id, 2u, content,
+               sizeof(content) - 1u) == LTV_DTN_PERSIST_OK);
+    assert(memory.present && memory.save_calls == 1u);
+
+    ltv_dtn_queue_persistence_t rebooted_persistence = {0};
+    ltv_dtn_queue_t rebooted_inbox = {0};
+    assert(open_store_as(&rebooted_persistence, &rebooted_inbox, &memory, 2u,
+                         4u, &loaded, &interrupted) == LTV_DTN_PERSIST_OK);
+    assert(loaded && rebooted_inbox.count == 1u);
+    const unsigned saves_before_duplicate = memory.save_calls;
+    assert(ltv_dtn_queue_persistence_import_received(
+               &rebooted_persistence, &rebooted_inbox, id, 2u, content,
+               sizeof(content) - 1u) == LTV_DTN_PERSIST_DUPLICATE);
+    assert(memory.save_calls == saves_before_duplicate &&
+           rebooted_inbox.count == 1u);
+    assert(ltv_dtn_queue_persistence_import_received(
+               &rebooted_persistence, &rebooted_inbox, id, 2u,
+               (const uint8_t *)"other", 5u) ==
+           LTV_DTN_PERSIST_ID_CONFLICT);
+    assert(rebooted_inbox.count == 1u);
+
+    memory_store_t failed_memory = {.fail_saves = 1u};
+    ltv_dtn_queue_persistence_t failed_persistence = {0};
+    ltv_dtn_queue_t failed_inbox = {0};
+    assert(open_store_as(&failed_persistence, &failed_inbox, &failed_memory,
+                         2u, 4u, &loaded, &interrupted) ==
+           LTV_DTN_PERSIST_OK);
+    assert(ltv_dtn_queue_persistence_import_received(
+               &failed_persistence, &failed_inbox, id, 2u, content,
+               sizeof(content) - 1u) == LTV_DTN_PERSIST_STORAGE_ERROR);
+    assert(failed_inbox.count == 0u && !failed_memory.present &&
+           !failed_persistence.ready);
+    puts("PASS: inbox NVS commit is required; restart deduplicates and conflicting IDs/failures are rejected");
+}
+
+static void test_acked_durable_is_persisted_and_only_explicit_drop_removes(void)
+{
+    memory_store_t memory = {0};
+    ltv_dtn_queue_persistence_t persistence = {0};
+    ltv_dtn_queue_t queue = {0};
+    bool loaded = false;
+    size_t interrupted = 0u;
+    open_store(&persistence, &queue, &memory, &loaded, &interrupted,
+               LTV_DTN_PERSIST_OK);
+    const ltv_dtn_message_id_t id = add(&persistence, &queue, 2u, "kept-copy");
+    assert(ltv_dtn_queue_persistence_mark_in_flight(&persistence, &queue, id) ==
+           LTV_DTN_PERSIST_OK);
+    assert(ltv_dtn_queue_persistence_mark_acked_durable(
+               &persistence, &queue, id) == LTV_DTN_PERSIST_OK);
+    assert(queue.count == 1u && get_message(&queue, id).state ==
+           LTV_DTN_MESSAGE_ACKED_DURABLE);
+    ltv_dtn_queue_persistence_t reopened = {0};
+    ltv_dtn_queue_t restored = {0};
+    open_store(&reopened, &restored, &memory, &loaded, &interrupted,
+               LTV_DTN_PERSIST_OK);
+    assert(loaded && get_message(&restored, id).state ==
+                        LTV_DTN_MESSAGE_ACKED_DURABLE);
+    assert(ltv_dtn_queue_persistence_remove(&reopened, &restored, id) ==
+           LTV_DTN_PERSIST_OK);
+    assert(restored.count == 0u);
+    puts("PASS: ACKED_DURABLE survives restart, retains source copy, and requires explicit DROP");
+}
+
 int main(void)
 {
     test_restart_retains_entries_states_and_sequence();
     test_interrupted_attempt_recovers_failed_without_retry();
     test_failed_writes_and_invalid_snapshots_are_safe();
     test_sequence_exhaustion_and_profile_mismatch_are_safe();
+    test_v1_snapshot_migrates_on_mutation_without_data_loss();
+    test_inbox_commit_duplicate_conflict_and_failure();
+    test_acked_durable_is_persisted_and_only_explicit_drop_removes();
     return 0;
 }

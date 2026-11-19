@@ -46,10 +46,18 @@ if queue_session:
     assert 'ltv_manual_send_one_packet' in result.stdout
     assert 'ltv_dtn_queue_nvs_open' in result.stdout
     assert 'ltv_dtn_queue_persistence_open' in result.stdout
+    assert 'ltv_dtn_queue_persistence_mark_acked_durable' in result.stdout
+    assert 'ltv_link_session_init_data_durable_ack' in result.stdout
     assert 'ltv_dtn_queue_snapshot_decode' in result.stdout
     assert 'nvs_flash_init' in result.stdout
     assert 'nvs_set_blob' in result.stdout
     assert 'nvs_commit' in result.stdout
+    node_id = re.search(r'^CONFIG_LTV_NODE_ID=(\d+)$', cfg, re.MULTILINE)
+    assert node_id
+    if int(node_id.group(1)) == 2:
+        assert 'ltv_dtn_queue_nvs_open_named' in result.stdout
+        assert 'ltv_dtn_queue_persistence_import_received' in result.stdout
+        assert 'ltv_link_session_storage_complete' in result.stdout
     nvs_backend = (repo_root / 'components/dtn_queue_nvs/dtn_queue_nvs.c').read_text()
     assert 'nvs_flash_erase' not in nvs_backend
 else:

@@ -101,6 +101,42 @@ ltv_dtn_queue_result_t ltv_dtn_queue_enqueue(
     return LTV_DTN_QUEUE_OK;
 }
 
+ltv_dtn_queue_result_t ltv_dtn_queue_import_received(
+    ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id,
+    uint16_t destination_id, const uint8_t *content, size_t content_len)
+{
+    const ltv_dtn_queue_result_t valid = validate_queue(queue);
+    if (valid != LTV_DTN_QUEUE_OK || id.origin_id == 0u || id.sequence == 0u ||
+        id.origin_id == queue->local_origin_id ||
+        destination_id != queue->local_origin_id || content == NULL ||
+        content_len == 0u || content_len > LTV_LINK_DATA_CONTENT_MAX) {
+        return LTV_DTN_QUEUE_INVALID;
+    }
+
+    const size_t existing_index = find_index(queue, id);
+    if (existing_index != queue->count) {
+        const ltv_dtn_message_t *existing = &queue->entries[existing_index];
+        if (existing->state == LTV_DTN_MESSAGE_STORED_DURABLE &&
+            existing->destination_id == destination_id &&
+            existing->content_len == content_len &&
+            memcmp(existing->content, content, content_len) == 0) {
+            return LTV_DTN_QUEUE_DUPLICATE;
+        }
+        return LTV_DTN_QUEUE_ID_CONFLICT;
+    }
+    if (queue->count == queue->capacity) return LTV_DTN_QUEUE_FULL;
+
+    ltv_dtn_message_t *message = &queue->entries[queue->count++];
+    *message = (ltv_dtn_message_t){
+        .id = id,
+        .destination_id = destination_id,
+        .content_len = (uint8_t)content_len,
+        .state = LTV_DTN_MESSAGE_STORED_DURABLE
+    };
+    memcpy(message->content, content, content_len);
+    return LTV_DTN_QUEUE_OK;
+}
+
 ltv_dtn_queue_result_t ltv_dtn_queue_get(
     const ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id,
     ltv_dtn_message_t *message)
@@ -166,6 +202,13 @@ ltv_dtn_queue_result_t ltv_dtn_queue_mark_acked_volatile(
                       LTV_DTN_MESSAGE_ACKED_VOLATILE);
 }
 
+ltv_dtn_queue_result_t ltv_dtn_queue_mark_acked_durable(
+    ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id)
+{
+    return transition(queue, id, LTV_DTN_MESSAGE_IN_FLIGHT,
+                      LTV_DTN_MESSAGE_ACKED_DURABLE);
+}
+
 ltv_dtn_queue_result_t ltv_dtn_queue_mark_failed(
     ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id)
 {
@@ -180,8 +223,10 @@ ltv_dtn_queue_result_t ltv_dtn_queue_remove(
     const ltv_dtn_queue_result_t found = find_message(queue, id, &index);
     if (found != LTV_DTN_QUEUE_OK) return found;
     const ltv_dtn_message_state_t state = queue->entries[index].state;
-    if (state != LTV_DTN_MESSAGE_ACKED_VOLATILE &&
-        state != LTV_DTN_MESSAGE_FAILED) {
+    if (id.origin_id != queue->local_origin_id ||
+        (state != LTV_DTN_MESSAGE_ACKED_VOLATILE &&
+         state != LTV_DTN_MESSAGE_ACKED_DURABLE &&
+         state != LTV_DTN_MESSAGE_FAILED)) {
         return LTV_DTN_QUEUE_BAD_STATE;
     }
     for (size_t i = index + 1u; i < queue->count; ++i) {
@@ -199,6 +244,8 @@ const char *ltv_dtn_message_state_name(ltv_dtn_message_state_t state)
     case LTV_DTN_MESSAGE_IN_FLIGHT: return "IN_FLIGHT";
     case LTV_DTN_MESSAGE_ACKED_VOLATILE: return "ACKED_VOLATILE";
     case LTV_DTN_MESSAGE_FAILED: return "FAILED";
+    case LTV_DTN_MESSAGE_ACKED_DURABLE: return "ACKED_DURABLE";
+    case LTV_DTN_MESSAGE_STORED_DURABLE: return "STORED_DURABLE";
     default: return "INVALID";
     }
 }

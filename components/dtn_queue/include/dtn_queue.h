@@ -19,7 +19,9 @@ typedef enum {
     LTV_DTN_MESSAGE_PENDING = 0,
     LTV_DTN_MESSAGE_IN_FLIGHT,
     LTV_DTN_MESSAGE_ACKED_VOLATILE,
-    LTV_DTN_MESSAGE_FAILED
+    LTV_DTN_MESSAGE_FAILED,
+    LTV_DTN_MESSAGE_ACKED_DURABLE,
+    LTV_DTN_MESSAGE_STORED_DURABLE
 } ltv_dtn_message_state_t;
 
 typedef struct {
@@ -36,7 +38,9 @@ typedef enum {
     LTV_DTN_QUEUE_FULL,
     LTV_DTN_QUEUE_NOT_FOUND,
     LTV_DTN_QUEUE_BAD_STATE,
-    LTV_DTN_QUEUE_SEQUENCE_EXHAUSTED
+    LTV_DTN_QUEUE_SEQUENCE_EXHAUSTED,
+    LTV_DTN_QUEUE_DUPLICATE,
+    LTV_DTN_QUEUE_ID_CONFLICT
 } ltv_dtn_queue_result_t;
 
 typedef struct {
@@ -61,6 +65,13 @@ ltv_dtn_queue_result_t ltv_dtn_queue_enqueue(
     ltv_dtn_queue_t *queue, uint16_t destination_id,
     const uint8_t *content, size_t content_len, ltv_dtn_message_id_t *id);
 
+/* Import one already validated message addressed to this node. A duplicate
+ * with identical destination/content is reported without creating an entry;
+ * a reused ID with different data is an explicit conflict. */
+ltv_dtn_queue_result_t ltv_dtn_queue_import_received(
+    ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id,
+    uint16_t destination_id, const uint8_t *content, size_t content_len);
+
 ltv_dtn_queue_result_t ltv_dtn_queue_get(
     const ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id,
     ltv_dtn_message_t *message);
@@ -73,6 +84,8 @@ ltv_dtn_queue_result_t ltv_dtn_queue_select_pending(
 ltv_dtn_queue_result_t ltv_dtn_queue_mark_in_flight(
     ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id);
 ltv_dtn_queue_result_t ltv_dtn_queue_mark_acked_volatile(
+    ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id);
+ltv_dtn_queue_result_t ltv_dtn_queue_mark_acked_durable(
     ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id);
 ltv_dtn_queue_result_t ltv_dtn_queue_mark_failed(
     ltv_dtn_queue_t *queue, ltv_dtn_message_id_t id);

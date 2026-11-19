@@ -62,6 +62,8 @@ ra02_manual_command_t ra02_manual_command_feed(ra02_manual_tx_input_t *input,
                 command = RA02_MANUAL_COMMAND_ADD;
             else if (input->used == 4u && memcmp(input->line, "LIST", 4u) == 0)
                 command = RA02_MANUAL_COMMAND_LIST;
+            else if (input->used == 5u && memcmp(input->line, "INBOX", 5u) == 0)
+                command = RA02_MANUAL_COMMAND_INBOX;
             else if (parse_id_argument(input, "SEND", 4u, &argument))
                 command = RA02_MANUAL_COMMAND_SEND;
             else if (parse_id_argument(input, "STATUS", 6u, &argument))

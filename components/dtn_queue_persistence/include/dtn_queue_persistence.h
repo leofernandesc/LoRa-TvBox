@@ -20,7 +20,9 @@ typedef enum {
     LTV_DTN_PERSIST_QUEUE_FULL,
     LTV_DTN_PERSIST_NOT_FOUND,
     LTV_DTN_PERSIST_BAD_STATE,
-    LTV_DTN_PERSIST_SEQUENCE_EXHAUSTED
+    LTV_DTN_PERSIST_SEQUENCE_EXHAUSTED,
+    LTV_DTN_PERSIST_DUPLICATE,
+    LTV_DTN_PERSIST_ID_CONFLICT
 } ltv_dtn_persist_result_t;
 
 typedef struct {
@@ -39,10 +41,19 @@ ltv_dtn_persist_result_t ltv_dtn_queue_persistence_enqueue(
     ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
     uint16_t destination_id, const uint8_t *content, size_t content_len,
     ltv_dtn_message_id_t *id);
+/* Stores an inbound record before returning OK. DUPLICATE means an identical
+ * record was already loaded from or committed to this storage backend. */
+ltv_dtn_persist_result_t ltv_dtn_queue_persistence_import_received(
+    ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
+    ltv_dtn_message_id_t id, uint16_t destination_id,
+    const uint8_t *content, size_t content_len);
 ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_in_flight(
     ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
     ltv_dtn_message_id_t id);
 ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_acked_volatile(
+    ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
+    ltv_dtn_message_id_t id);
+ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_acked_durable(
     ltv_dtn_queue_persistence_t *persistence, ltv_dtn_queue_t *queue,
     ltv_dtn_message_id_t id);
 ltv_dtn_persist_result_t ltv_dtn_queue_persistence_mark_failed(

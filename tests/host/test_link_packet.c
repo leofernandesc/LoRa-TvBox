@@ -138,6 +138,18 @@ int main(void)
     assert(ltv_link_tracker_observe(&tracker, &input) == LTV_LINK_TRACK_ACCEPTED);
     input.sequence = 1u;
     assert(ltv_link_tracker_observe(&tracker, &input) == LTV_LINK_TRACK_DUPLICATE_OR_OLD);
+
+    input = (ltv_link_packet_t){
+        .type = LTV_LINK_TYPE_ACK_DURABLE, .sender_id = 2u,
+        .sequence = 9u, .payload_len = 2u, .payload = {0u, 1u}
+    };
+    assert(ltv_link_packet_encode(&input, bytes, sizeof(bytes), &written));
+    assert(written == LTV_LINK_HEADER_BYTES + LTV_LINK_ACK_PAYLOAD_BYTES);
+    assert(bytes[3] == LTV_LINK_TYPE_ACK_DURABLE);
+    assert(ltv_link_packet_decode(bytes, written, &decoded) == LTV_LINK_DECODE_OK);
+    assert(decoded.type == LTV_LINK_TYPE_ACK_DURABLE &&
+           decoded.sender_id == 2u && decoded.sequence == 9u &&
+           decoded.payload[0] == 0u && decoded.payload[1] == 1u);
     puts("PASS: experimental link codec, bounds, vectors, peer and sequence tracking");
     return 0;
 }

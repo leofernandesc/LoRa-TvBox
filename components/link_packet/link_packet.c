@@ -6,7 +6,8 @@ static bool valid_fields(const ltv_link_packet_t *p)
 {
     const bool valid_type = p != NULL &&
         (p->type == LTV_LINK_TYPE_PING || p->type == LTV_LINK_TYPE_PONG ||
-         p->type == LTV_LINK_TYPE_DATA || p->type == LTV_LINK_TYPE_ACK);
+         p->type == LTV_LINK_TYPE_DATA || p->type == LTV_LINK_TYPE_ACK ||
+         p->type == LTV_LINK_TYPE_ACK_DURABLE);
     return p != NULL &&
            valid_type &&
            p->sender_id != 0u &&
@@ -59,7 +60,8 @@ ltv_link_decode_result_t ltv_link_packet_decode(const uint8_t *bytes,
     if (bytes[0] != 0x4cu || bytes[1] != 0x54u) return LTV_LINK_DECODE_MAGIC;
     if (bytes[2] != LTV_LINK_VERSION) return LTV_LINK_DECODE_VERSION;
     if (bytes[3] != LTV_LINK_TYPE_PING && bytes[3] != LTV_LINK_TYPE_PONG &&
-        bytes[3] != LTV_LINK_TYPE_DATA && bytes[3] != LTV_LINK_TYPE_ACK)
+        bytes[3] != LTV_LINK_TYPE_DATA && bytes[3] != LTV_LINK_TYPE_ACK &&
+        bytes[3] != LTV_LINK_TYPE_ACK_DURABLE)
         return LTV_LINK_DECODE_TYPE;
 
     const uint16_t node_id = ((uint16_t)bytes[4] << 8) | (uint16_t)bytes[5];

@@ -18,12 +18,14 @@ typedef enum {
 
 typedef enum {
     LTV_LINK_SESSION_PING_PONG = 0,
-    LTV_LINK_SESSION_DATA_ACK
+    LTV_LINK_SESSION_DATA_ACK,
+    LTV_LINK_SESSION_DATA_DURABLE_ACK
 } ltv_link_session_exchange_t;
 
 typedef enum {
     LTV_LINK_SESSION_IDLE = 0,
     LTV_LINK_SESSION_ARMED,
+    LTV_LINK_SESSION_WAIT_STORAGE,
     LTV_LINK_SESSION_RESPONSE_DELAY,
     LTV_LINK_SESSION_TX_ACTIVE,
     LTV_LINK_SESSION_WAIT_PONG,
@@ -40,6 +42,7 @@ typedef enum {
     LTV_LINK_SESSION_RX_PONG_ACCEPTED,
     LTV_LINK_SESSION_RX_DATA_ACCEPTED,
     LTV_LINK_SESSION_RX_ACK_ACCEPTED,
+    LTV_LINK_SESSION_RX_DURABLE_ACK_ACCEPTED,
     LTV_LINK_SESSION_RX_DUPLICATE,
     LTV_LINK_SESSION_RX_REJECT_CRC,
     LTV_LINK_SESSION_RX_REJECT_LENGTH,
@@ -59,7 +62,8 @@ typedef enum {
 typedef enum {
     LTV_LINK_SESSION_ACTION_NONE = 0,
     LTV_LINK_SESSION_ACTION_SEND_PONG,
-    LTV_LINK_SESSION_ACTION_SEND_ACK
+    LTV_LINK_SESSION_ACTION_SEND_ACK,
+    LTV_LINK_SESSION_ACTION_SEND_DURABLE_ACK
 } ltv_link_session_action_t;
 
 typedef struct {
@@ -100,6 +104,9 @@ bool ltv_link_session_init_data_ack(ltv_link_session_t *session,
                                     ltv_link_session_role_t role,
                                     uint16_t local_id,
                                     uint16_t expected_peer_id);
+bool ltv_link_session_init_data_durable_ack(
+    ltv_link_session_t *session, ltv_link_session_role_t role,
+    uint16_t local_id, uint16_t expected_peer_id);
 /* ARM is responder-only and has an explicit receive-window deadline. */
 bool ltv_link_session_arm(ltv_link_session_t *session, uint64_t now_us,
                           uint64_t arm_timeout_us);
@@ -113,11 +120,18 @@ bool ltv_link_session_start_data_ack(ltv_link_session_t *session,
                                      const uint8_t *content,
                                      size_t content_len,
                                      ltv_link_packet_t *data);
+bool ltv_link_session_start_data_durable_ack(
+    ltv_link_session_t *session, uint16_t destination_id, uint32_t sequence,
+    const uint8_t *content, size_t content_len, ltv_link_packet_t *data);
 /* CRC, frame bounds, codec fields, peer, sequence, type and nonce are checked. */
 ltv_link_session_rx_result_t ltv_link_session_receive(
     ltv_link_session_t *session, const ltv_radio_event_t *event,
     uint64_t now_us);
-/* Emits the sole PONG or ACK only after the bounded response delay. */
+/* In the durable exchange poll cannot create a positive ACK until the
+ * responder reports the result of synchronous storage. */
+bool ltv_link_session_storage_complete(ltv_link_session_t *session,
+                                       bool persisted, uint64_t now_us);
+/* Emits the sole response only after all exchange-specific gates. */
 ltv_link_session_action_t ltv_link_session_poll(
     ltv_link_session_t *session, uint64_t now_us, ltv_link_packet_t *pong);
 /* Call only after physical TxDone and the radio has returned to RX. */

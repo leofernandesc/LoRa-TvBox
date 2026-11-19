@@ -6,6 +6,13 @@
 #include "link_packet.h"
 
 #define SESSION_SEQUENCE 1u
+#define SESSION_STORAGE_TIMEOUT_US 2000000u
+
+static bool is_data_exchange(ltv_link_session_exchange_t exchange)
+{
+    return exchange == LTV_LINK_SESSION_DATA_ACK ||
+           exchange == LTV_LINK_SESSION_DATA_DURABLE_ACK;
+}
 
 static uint64_t deadline_after(uint64_t now_us, uint64_t interval_us)
 {
@@ -21,7 +28,7 @@ static bool session_init_mode(ltv_link_session_t *session,
         (role != LTV_LINK_SESSION_INITIATOR &&
          role != LTV_LINK_SESSION_RESPONDER) ||
         (exchange != LTV_LINK_SESSION_PING_PONG &&
-         exchange != LTV_LINK_SESSION_DATA_ACK) ||
+         !is_data_exchange(exchange)) ||
         local_id == 0u || expected_peer_id == 0u ||
         local_id == expected_peer_id) return false;
     *session = (ltv_link_session_t){
@@ -51,6 +58,14 @@ bool ltv_link_session_init_data_ack(ltv_link_session_t *session,
 {
     return session_init_mode(session, role, local_id, expected_peer_id,
                              LTV_LINK_SESSION_DATA_ACK);
+}
+
+bool ltv_link_session_init_data_durable_ack(
+    ltv_link_session_t *session, ltv_link_session_role_t role,
+    uint16_t local_id, uint16_t expected_peer_id)
+{
+    return session_init_mode(session, role, local_id, expected_peer_id,
+                             LTV_LINK_SESSION_DATA_DURABLE_ACK);
 }
 
 bool ltv_link_session_is_terminal(const ltv_link_session_t *session)
@@ -102,15 +117,14 @@ bool ltv_link_session_start(ltv_link_session_t *session, uint32_t nonce,
     return true;
 }
 
-bool ltv_link_session_start_data_ack(ltv_link_session_t *session,
-                                     uint16_t destination_id,
-                                     uint32_t sequence,
-                                     const uint8_t *content,
-                                     size_t content_len,
-                                     ltv_link_packet_t *data)
+static bool start_data_exchange(ltv_link_session_t *session,
+                                ltv_link_session_exchange_t exchange,
+                                uint16_t destination_id, uint32_t sequence,
+                                const uint8_t *content, size_t content_len,
+                                ltv_link_packet_t *data)
 {
     if (session == NULL || data == NULL || !session->initialized ||
-        session->exchange != LTV_LINK_SESSION_DATA_ACK ||
+        session->exchange != exchange || !is_data_exchange(exchange) ||
         session->role != LTV_LINK_SESSION_INITIATOR ||
         session->state != LTV_LINK_SESSION_IDLE || sequence == 0u ||
         destination_id != session->expected_peer_id) return false;
@@ -134,6 +148,27 @@ bool ltv_link_session_start_data_ack(ltv_link_session_t *session,
     session->tx_attempts = 1u;
     session->state = LTV_LINK_SESSION_TX_ACTIVE;
     return true;
+}
+
+bool ltv_link_session_start_data_ack(ltv_link_session_t *session,
+                                     uint16_t destination_id,
+                                     uint32_t sequence,
+                                     const uint8_t *content,
+                                     size_t content_len,
+                                     ltv_link_packet_t *data)
+{
+    return start_data_exchange(session, LTV_LINK_SESSION_DATA_ACK,
+                               destination_id, sequence, content, content_len,
+                               data);
+}
+
+bool ltv_link_session_start_data_durable_ack(
+    ltv_link_session_t *session, uint16_t destination_id, uint32_t sequence,
+    const uint8_t *content, size_t content_len, ltv_link_packet_t *data)
+{
+    return start_data_exchange(session, LTV_LINK_SESSION_DATA_DURABLE_ACK,
+                               destination_id, sequence, content, content_len,
+                               data);
 }
 
 static ltv_link_session_rx_result_t reject(ltv_link_session_t *session,
@@ -161,6 +196,7 @@ static ltv_link_session_rx_result_t reject(ltv_link_session_t *session,
 static void expire_before_receive(ltv_link_session_t *session, uint64_t now_us)
 {
     if ((session->state == LTV_LINK_SESSION_ARMED ||
+         session->state == LTV_LINK_SESSION_WAIT_STORAGE ||
          session->state == LTV_LINK_SESSION_WAIT_PONG ||
          session->state == LTV_LINK_SESSION_WAIT_ACK) &&
         now_us >= session->deadline_us) {
@@ -171,9 +207,11 @@ static void expire_before_receive(ltv_link_session_t *session, uint64_t now_us)
 
 static uint8_t expected_rx_type(const ltv_link_session_t *session)
 {
-    if (session->exchange == LTV_LINK_SESSION_DATA_ACK) {
-        return session->role == LTV_LINK_SESSION_RESPONDER ?
-               LTV_LINK_TYPE_DATA : LTV_LINK_TYPE_ACK;
+    if (is_data_exchange(session->exchange)) {
+        if (session->role == LTV_LINK_SESSION_RESPONDER)
+            return LTV_LINK_TYPE_DATA;
+        return session->exchange == LTV_LINK_SESSION_DATA_DURABLE_ACK ?
+               LTV_LINK_TYPE_ACK_DURABLE : LTV_LINK_TYPE_ACK;
     }
     return session->role == LTV_LINK_SESSION_RESPONDER ?
            LTV_LINK_TYPE_PING : LTV_LINK_TYPE_PONG;
@@ -272,20 +310,27 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
             session->sequence = packet.sequence;
             session->message_origin_id = packet.sender_id;
             session->message_destination_id = session->local_id;
-            if (session->exchange == LTV_LINK_SESSION_DATA_ACK) {
+            if (is_data_exchange(session->exchange)) {
                 session->request_payload_len = packet.payload_len;
                 memcpy(session->request_payload, packet.payload,
                        packet.payload_len);
             }
-            session->deadline_us = deadline_after(
-                now_us, LTV_LINK_SESSION_REPLY_DELAY_US);
-            session->state = LTV_LINK_SESSION_RESPONSE_DELAY;
+            if (session->exchange == LTV_LINK_SESSION_DATA_DURABLE_ACK) {
+                session->deadline_us = deadline_after(
+                    now_us, SESSION_STORAGE_TIMEOUT_US);
+                session->state = LTV_LINK_SESSION_WAIT_STORAGE;
+            } else {
+                session->deadline_us = deadline_after(
+                    now_us, LTV_LINK_SESSION_REPLY_DELAY_US);
+                session->state = LTV_LINK_SESSION_RESPONSE_DELAY;
+            }
             ++session->accepted_rx;
-            return session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+            return is_data_exchange(session->exchange) ?
                    LTV_LINK_SESSION_RX_DATA_ACCEPTED :
                    LTV_LINK_SESSION_RX_PING_ACCEPTED;
         }
         if (session->state == LTV_LINK_SESSION_RESPONSE_DELAY ||
+            session->state == LTV_LINK_SESSION_WAIT_STORAGE ||
             session->state == LTV_LINK_SESSION_TX_ACTIVE ||
             session->state == LTV_LINK_SESSION_COMPLETE) {
             if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
@@ -293,7 +338,7 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
                 ++session->duplicate_rx;
                 return LTV_LINK_SESSION_RX_DUPLICATE;
             }
-            if (session->exchange == LTV_LINK_SESSION_DATA_ACK &&
+            if (is_data_exchange(session->exchange) &&
                 packet.sequence == session->sequence &&
                 packet.sender_id == session->message_origin_id) {
                 if (same_request_payload(session, &packet)) {
@@ -307,7 +352,7 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
     }
 
     const bool waiting_for_response =
-        session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+        is_data_exchange(session->exchange) ?
         session->state == LTV_LINK_SESSION_WAIT_ACK :
         session->state == LTV_LINK_SESSION_WAIT_PONG;
     if (waiting_for_response) {
@@ -317,9 +362,11 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
         }
         session->state = LTV_LINK_SESSION_COMPLETE;
         ++session->accepted_rx;
-        return session->exchange == LTV_LINK_SESSION_DATA_ACK ?
-               LTV_LINK_SESSION_RX_ACK_ACCEPTED :
-               LTV_LINK_SESSION_RX_PONG_ACCEPTED;
+        if (!is_data_exchange(session->exchange))
+            return LTV_LINK_SESSION_RX_PONG_ACCEPTED;
+        return session->exchange == LTV_LINK_SESSION_DATA_DURABLE_ACK ?
+               LTV_LINK_SESSION_RX_DURABLE_ACK_ACCEPTED :
+               LTV_LINK_SESSION_RX_ACK_ACCEPTED;
     }
     if (session->state == LTV_LINK_SESSION_COMPLETE) {
         if (session->exchange == LTV_LINK_SESSION_PING_PONG &&
@@ -327,7 +374,7 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
             ++session->duplicate_rx;
             return LTV_LINK_SESSION_RX_DUPLICATE;
         }
-        if (session->exchange == LTV_LINK_SESSION_DATA_ACK &&
+        if (is_data_exchange(session->exchange) &&
             packet.sequence == session->sequence) {
             ++session->duplicate_rx;
             return LTV_LINK_SESSION_RX_DUPLICATE;
@@ -338,6 +385,32 @@ ltv_link_session_rx_result_t ltv_link_session_receive(
         return reject(session, LTV_LINK_SESSION_RX_REJECT_NONCE);
     }
     return reject(session, LTV_LINK_SESSION_RX_REJECT_STATE);
+}
+
+bool ltv_link_session_storage_complete(ltv_link_session_t *session,
+                                       bool persisted, uint64_t now_us)
+{
+    if (session == NULL || !session->initialized ||
+        session->exchange != LTV_LINK_SESSION_DATA_DURABLE_ACK ||
+        session->role != LTV_LINK_SESSION_RESPONDER ||
+        session->state != LTV_LINK_SESSION_WAIT_STORAGE ||
+        !session->authorization_armed || session->tx_attempts != 0u) {
+        return false;
+    }
+    if (now_us >= session->deadline_us) {
+        session->authorization_armed = false;
+        session->state = LTV_LINK_SESSION_TIMEOUT;
+        return false;
+    }
+    if (!persisted) {
+        session->authorization_armed = false;
+        session->state = LTV_LINK_SESSION_ERROR;
+        return true;
+    }
+    session->deadline_us = deadline_after(now_us,
+                                           LTV_LINK_SESSION_REPLY_DELAY_US);
+    session->state = LTV_LINK_SESSION_RESPONSE_DELAY;
+    return true;
 }
 
 ltv_link_session_action_t ltv_link_session_poll(
@@ -357,9 +430,12 @@ ltv_link_session_action_t ltv_link_session_poll(
         return LTV_LINK_SESSION_ACTION_NONE;
     }
 
-    const bool data_ack = session->exchange == LTV_LINK_SESSION_DATA_ACK;
+    const bool data_ack = is_data_exchange(session->exchange);
+    const bool durable_ack =
+        session->exchange == LTV_LINK_SESSION_DATA_DURABLE_ACK;
     *reply = (ltv_link_packet_t){
-        .type = data_ack ? LTV_LINK_TYPE_ACK : LTV_LINK_TYPE_PONG,
+        .type = durable_ack ? LTV_LINK_TYPE_ACK_DURABLE :
+                data_ack ? LTV_LINK_TYPE_ACK : LTV_LINK_TYPE_PONG,
         .sender_id = session->local_id,
         .sequence = session->sequence,
         .payload_len = data_ack ? LTV_LINK_ACK_PAYLOAD_BYTES :
@@ -378,6 +454,7 @@ ltv_link_session_action_t ltv_link_session_poll(
     session->authorization_armed = false; /* consumed before physical staging */
     ++session->tx_attempts;
     session->state = LTV_LINK_SESSION_TX_ACTIVE;
+    if (durable_ack) return LTV_LINK_SESSION_ACTION_SEND_DURABLE_ACK;
     return data_ack ? LTV_LINK_SESSION_ACTION_SEND_ACK :
                       LTV_LINK_SESSION_ACTION_SEND_PONG;
 }
@@ -389,10 +466,10 @@ bool ltv_link_session_tx_done(ltv_link_session_t *session, uint64_t now_us)
         session->tx_attempts != 1u) return false;
     if (session->role == LTV_LINK_SESSION_INITIATOR) {
         session->deadline_us = deadline_after(
-            now_us, session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+            now_us, is_data_exchange(session->exchange) ?
                     LTV_LINK_SESSION_ACK_TIMEOUT_US :
                     LTV_LINK_SESSION_PONG_TIMEOUT_US);
-        session->state = session->exchange == LTV_LINK_SESSION_DATA_ACK ?
+        session->state = is_data_exchange(session->exchange) ?
                          LTV_LINK_SESSION_WAIT_ACK :
                          LTV_LINK_SESSION_WAIT_PONG;
     } else {

@@ -82,6 +82,7 @@ int main(void)
     input = (ra02_manual_tx_input_t){0};
     assert(feed_line(&input, "ADD\n") == RA02_MANUAL_COMMAND_ADD);
     assert(feed_line(&input, "LIST\n") == RA02_MANUAL_COMMAND_LIST);
+    assert(feed_line(&input, "INBOX\n") == RA02_MANUAL_COMMAND_INBOX);
     assert(feed_line(&input, "SEND 12\r") == RA02_MANUAL_COMMAND_SEND);
     assert(input.argument == 12u);
     assert(feed_line(&input, "STATUS 4294967295\n") ==

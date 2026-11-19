@@ -118,10 +118,52 @@ static void test_invalid_input_and_sequence_exhaustion(void)
     puts("PASS: invalid message bounds and non-wrapping per-lifetime sequence IDs");
 }
 
+static void test_persistent_import_deduplicates_and_durable_ack_retains_sender_copy(void)
+{
+    static const uint8_t received[] = "durable-record";
+    ltv_dtn_queue_t inbox = {0};
+    assert(ltv_dtn_queue_init(&inbox, 2u, 1u) == LTV_DTN_QUEUE_OK);
+    const ltv_dtn_message_id_t remote_id = {.origin_id = 1u, .sequence = 9u};
+    assert(ltv_dtn_queue_import_received(
+               &inbox, remote_id, 2u, received, sizeof(received) - 1u) ==
+           LTV_DTN_QUEUE_OK);
+    ltv_dtn_message_t stored = {0};
+    assert(ltv_dtn_queue_get(&inbox, remote_id, &stored) == LTV_DTN_QUEUE_OK);
+    assert(stored.state == LTV_DTN_MESSAGE_STORED_DURABLE);
+    assert(stored.destination_id == 2u &&
+           stored.content_len == sizeof(received) - 1u &&
+           memcmp(stored.content, received, stored.content_len) == 0);
+    assert(ltv_dtn_queue_import_received(
+               &inbox, remote_id, 2u, received, sizeof(received) - 1u) ==
+           LTV_DTN_QUEUE_DUPLICATE);
+    static const uint8_t conflict[] = "different";
+    assert(ltv_dtn_queue_import_received(
+               &inbox, remote_id, 2u, conflict, sizeof(conflict) - 1u) ==
+           LTV_DTN_QUEUE_ID_CONFLICT);
+    assert(ltv_dtn_queue_count(&inbox) == 1u);
+    assert(ltv_dtn_queue_remove(&inbox, remote_id) == LTV_DTN_QUEUE_BAD_STATE);
+
+    ltv_dtn_queue_t sender = {0};
+    assert(ltv_dtn_queue_init(&sender, 1u, 1u) == LTV_DTN_QUEUE_OK);
+    ltv_dtn_message_id_t local_id = {0};
+    assert(ltv_dtn_queue_enqueue(&sender, 2u, received,
+                                 sizeof(received) - 1u, &local_id) ==
+           LTV_DTN_QUEUE_OK);
+    assert(ltv_dtn_queue_mark_in_flight(&sender, local_id) == LTV_DTN_QUEUE_OK);
+    assert(ltv_dtn_queue_mark_acked_durable(&sender, local_id) ==
+           LTV_DTN_QUEUE_OK);
+    assert(ltv_dtn_queue_get(&sender, local_id, &stored) == LTV_DTN_QUEUE_OK);
+    assert(stored.state == LTV_DTN_MESSAGE_ACKED_DURABLE &&
+           sender.count == 1u);
+    assert(ltv_dtn_queue_remove(&sender, local_id) == LTV_DTN_QUEUE_OK);
+    puts("PASS: durable inbox import/deduplication and explicit sender-copy removal");
+}
+
 int main(void)
 {
     test_capacity_identity_content_and_fifo_selection();
     test_states_failure_retention_and_explicit_removal();
     test_invalid_input_and_sequence_exhaustion();
+    test_persistent_import_deduplicates_and_durable_ack_retains_sender_copy();
     return 0;
 }

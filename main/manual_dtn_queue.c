@@ -1,4 +1,4 @@
-/* Manual, NVS-backed application queue demonstration for the RA-02 bench. */
+/* Manual, NVS-backed outbound queue and durable receiver inbox for the RA-02 bench. */
 #include "sdkconfig.h"
 #if defined(CONFIG_LTV_MANUAL_RF_PING) && \
     defined(CONFIG_LTV_MANUAL_DTN_QUEUE_SESSION)
@@ -72,6 +72,7 @@ static const char *command_name(ra02_manual_command_t command)
     case RA02_MANUAL_COMMAND_SEND: return "SEND";
     case RA02_MANUAL_COMMAND_STATUS: return "STATUS";
     case RA02_MANUAL_COMMAND_DROP: return "DROP";
+    case RA02_MANUAL_COMMAND_INBOX: return "INBOX";
     default: return "INVALID";
     }
 }
@@ -118,6 +119,8 @@ static void print_status(const ltv_dtn_queue_t *queue, uint16_t local_id,
     log_message(&message);
     if (message.state == LTV_DTN_MESSAGE_ACKED_VOLATILE) {
         ESP_LOGW(TAG, "ACK means peer validated DATA in RAM only; no durable-storage guarantee");
+    } else if (message.state == LTV_DTN_MESSAGE_ACKED_DURABLE) {
+        ESP_LOGI(TAG, "Peer confirmed durable inbox commit; local copy remains until explicit DROP");
     }
 }
 
@@ -127,7 +130,8 @@ static bool init_idle_session(ltv_link_session_t *session, uint16_t local_id,
     const ltv_link_session_role_t role =
         local_id == 2u ? LTV_LINK_SESSION_RESPONDER :
                          LTV_LINK_SESSION_INITIATOR;
-    return ltv_link_session_init_data_ack(session, role, local_id, peer_id);
+    return ltv_link_session_init_data_durable_ack(session, role, local_id,
+                                                   peer_id);
 }
 
 static ltv_dtn_persist_result_t mark_active_message_failed(
@@ -157,30 +161,64 @@ static bool reset_session(ltv_link_session_t *session, bool *session_active,
     return true;
 }
 
-static void log_received_data(const ltv_radio_event_t *event)
+static bool decode_received_data(const ltv_radio_event_t *event,
+                                 ltv_link_packet_t *packet,
+                                 ltv_link_data_payload_t *data)
 {
-    ltv_link_packet_t packet = {0};
-    ltv_link_data_payload_t data = {0};
-    if (ltv_link_packet_decode(event->bytes, event->length, &packet) !=
+    if (event == NULL || packet == NULL || data == NULL ||
+        ltv_link_packet_decode(event->bytes, event->length, packet) !=
             LTV_LINK_DECODE_OK ||
-        !ltv_link_data_payload_decode(packet.payload, packet.payload_len, &data)) {
-        ESP_LOGE(TAG, "Session accepted DATA but application decode failed");
-        return;
+        packet->type != LTV_LINK_TYPE_DATA ||
+        !ltv_link_data_payload_decode(packet->payload, packet->payload_len,
+                                      data)) {
+        return false;
     }
+    return true;
+}
+
+static void log_received_data(const ltv_radio_event_t *event,
+                              const ltv_link_packet_t *packet,
+                              const ltv_link_data_payload_t *data)
+{
     char content[LTV_LINK_DATA_CONTENT_MAX + 1u] = {0};
     size_t out = 0u;
-    for (size_t i = 0u; i < data.content_len; ++i) {
-        const uint8_t ch = data.content[i];
+    for (size_t i = 0u; i < data->content_len; ++i) {
+        const uint8_t ch = data->content[i];
         content[out++] = (ch >= 0x20u && ch <= 0x7eu &&
                           ch != '"' && ch != '\\') ? (char)ch : '.';
     }
     content[out] = '\0';
     ESP_LOGI(TAG, "PHYSICAL RxDone: DATA VALID peer=%u message_id=(%u,%" PRIu32
              ") content_len=%u content=\"%s\" crc=OK RSSI_q4=%d SNR_q4=%d",
-             (unsigned)packet.sender_id, (unsigned)packet.sender_id,
-             packet.sequence, (unsigned)data.content_len, content,
+             (unsigned)packet->sender_id, (unsigned)packet->sender_id,
+             packet->sequence, (unsigned)data->content_len, content,
              (int)event->rssi_q4, (int)event->snr_q4);
-    ESP_LOGW(TAG, "DATA accepted in volatile RAM for validation; ACK is not durable-storage confirmation");
+}
+
+static void log_inbox(const ltv_dtn_queue_t *inbox)
+{
+    ESP_LOGI(TAG, "Persistent inbox: count=%u capacity=%u; ACK means committed locally on NODE_B only",
+             (unsigned)ltv_dtn_queue_count(inbox),
+             (unsigned)ltv_dtn_queue_capacity(inbox));
+    for (size_t i = 0u; i < inbox->count; ++i) {
+        ltv_dtn_message_t message = {0};
+        if (ltv_dtn_queue_get_at(inbox, i, &message) != LTV_DTN_QUEUE_OK) {
+            ESP_LOGE(TAG, "Inbox read failed at index=%u", (unsigned)i);
+            return;
+        }
+        char content[LTV_LINK_DATA_CONTENT_MAX + 1u] = {0};
+        for (size_t j = 0u; j < message.content_len; ++j) {
+            const uint8_t ch = message.content[j];
+            content[j] = (ch >= 0x20u && ch <= 0x7eu &&
+                          ch != '"' && ch != '\\') ? (char)ch : '.';
+        }
+        ESP_LOGI(TAG, "Inbox id=(%u,%" PRIu32 ") origin=%u destination=%u state=%s content_len=%u content=\"%s\"",
+                 (unsigned)message.id.origin_id, message.id.sequence,
+                 (unsigned)message.id.origin_id,
+                 (unsigned)message.destination_id,
+                 ltv_dtn_message_state_name(message.state),
+                 (unsigned)message.content_len, content);
+    }
 }
 
 void ltv_manual_dtn_queue_run(void)
@@ -192,17 +230,23 @@ void ltv_manual_dtn_queue_run(void)
     bool radio_in_rx = false;
     bool uart_installed = false;
     bool nvs_opened = false;
+    bool inbox_nvs_opened = false;
     bool queue_ready = false;
+    bool inbox_ready = false;
     ltv_dtn_queue_t queue = {0};
     ltv_dtn_queue_nvs_t nvs_backend = {0};
     ltv_dtn_queue_storage_t storage = {0};
     ltv_dtn_queue_persistence_t persistence = {0};
+    ltv_dtn_queue_t inbox = {0};
+    ltv_dtn_queue_nvs_t inbox_nvs_backend = {0};
+    ltv_dtn_queue_storage_t inbox_storage = {0};
+    ltv_dtn_queue_persistence_t inbox_persistence = {0};
     ltv_link_session_t session = {0};
     bool session_active = false;
     bool has_active_message = false;
     ltv_dtn_message_id_t active_message_id = {0};
 
-    ESP_LOGW(TAG, "EXPERIMENTAL 2B.2O: role=%s node_id=%u peer=%u queue_capacity=%u",
+    ESP_LOGW(TAG, "EXPERIMENTAL 2B.2P: role=%s node_id=%u peer=%u queue_capacity=%u",
 #if defined(CONFIG_LTV_ROLE_NODE_B)
              "NODE_B",
 #else
@@ -210,8 +254,8 @@ void ltv_manual_dtn_queue_run(void)
 #endif
              (unsigned)local_id, (unsigned)peer_id, (unsigned)capacity);
     ESP_LOGW(TAG, "TX is manual only: no transmission at boot, no auto-forward, no retry");
-    ESP_LOGW(TAG, "Queue snapshot uses local NVS; ACKED_VOLATILE still means peer validation in RAM only");
-    ESP_LOGI(TAG, "UART0: ADD | LIST | STATUS <seq> | SEND <seq> | DROP <seq> | ARM | ABORT");
+    ESP_LOGW(TAG, "Sender ACKED_DURABLE means the peer committed its inbox; local copy remains until explicit DROP");
+    ESP_LOGI(TAG, "UART0: ADD | LIST | STATUS <seq> | SEND <seq> | DROP <seq> | ARM | ABORT | INBOX (NODE_B)");
     ESP_LOGI(TAG, "ADD inserts fixed sample \"LTV2B2N:QUEUED\"; successful mutations are committed before success");
 
     if (local_id != 1u && local_id != 2u) {
@@ -243,6 +287,38 @@ void ltv_manual_dtn_queue_run(void)
     if (interrupted_attempts > 0u) {
         ESP_LOGW(TAG, "Recovered %u interrupted IN_FLIGHT message(s) as FAILED; no automatic TX",
                  (unsigned)interrupted_attempts);
+    }
+
+    if (local_id == 2u) {
+        ret = ltv_dtn_queue_nvs_open_named(&inbox_nvs_backend,
+                                            &inbox_storage,
+                                            "ltv_inbox", "snapshot");
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "Persistent inbox NVS open failed: %s; durable ACK path disabled; no data erased",
+                     esp_err_to_name(ret));
+            goto cleanup;
+        }
+        inbox_nvs_opened = true;
+        bool inbox_loaded = false;
+        size_t inbox_interrupted = 0u;
+        const ltv_dtn_persist_result_t inbox_opened =
+            ltv_dtn_queue_persistence_open(
+                &inbox_persistence, &inbox, local_id, capacity,
+                &inbox_storage, &inbox_loaded, &inbox_interrupted);
+        if (inbox_opened != LTV_DTN_PERSIST_OK) {
+            ESP_LOGE(TAG, "Persistent inbox recovery failed: %s; no durable ACK or RF service; stored bytes were preserved",
+                     ltv_dtn_persist_result_name(inbox_opened));
+            ret = ESP_ERR_INVALID_RESPONSE;
+            goto cleanup;
+        }
+        inbox_ready = true;
+        ESP_LOGI(TAG, "NVS inbox %s: count=%u",
+                 inbox_loaded ? "restored" : "absent, initialized empty",
+                 (unsigned)inbox.count);
+        if (inbox_interrupted > 0u) {
+            ESP_LOGW(TAG, "Inbox contains %u interrupted outgoing attempt(s) recovered as FAILED",
+                     (unsigned)inbox_interrupted);
+        }
     }
 
     uint8_t version = 0u, mode = 0u;
@@ -321,6 +397,12 @@ void ltv_manual_dtn_queue_run(void)
                     ESP_LOGW(TAG, "DROP not committed for seq=%" PRIu32 " result=%s",
                              serial.argument, ltv_dtn_persist_result_name(drop));
                 }
+            } else if (command == RA02_MANUAL_COMMAND_INBOX) {
+                if (local_id != 2u || !inbox_ready) {
+                    ESP_LOGW(TAG, "INBOX is available only on NODE_B after successful NVS recovery");
+                } else {
+                    log_inbox(&inbox);
+                }
             } else if (command == RA02_MANUAL_COMMAND_ABORT) {
                 if (session_active && ltv_link_session_abort(&session)) {
                     if (mark_active_message_failed(
@@ -340,12 +422,14 @@ void ltv_manual_dtn_queue_run(void)
             } else if (command == RA02_MANUAL_COMMAND_ARM) {
                 if (local_id != 2u) {
                     ESP_LOGW(TAG, "ARM is reserved for NODE_B in this bench profile");
+                } else if (!inbox_ready || !inbox_persistence.ready) {
+                    ESP_LOGE(TAG, "ARM rejected: persistent inbox is unavailable; durable ACK cannot be produced");
                 } else if (session_active) {
                     ESP_LOGW(TAG, "ARM rejected: a session is already active");
                 } else if (ltv_link_session_arm(&session, now_us(),
                                                QUEUE_ARM_TIMEOUT_US)) {
                     session_active = true;
-                    ESP_LOGW(TAG, "Responder armed for one DATA; expires in 180 s; ACK is RAM-only");
+                    ESP_LOGW(TAG, "Responder armed for one DATA; expires in 180 s; ACK_DURABLE requires NVS commit");
                 } else {
                     ESP_LOGW(TAG, "ARM rejected in session state=%d", (int)session.state);
                 }
@@ -368,7 +452,7 @@ void ltv_manual_dtn_queue_run(void)
                         ESP_LOGW(TAG, "SEND rejected for seq=%" PRIu32
                                  ": message missing or state is not PENDING",
                                  serial.argument);
-                    } else if (!ltv_link_session_start_data_ack(
+                    } else if (!ltv_link_session_start_data_durable_ack(
                                    &session, message.destination_id,
                                    message.id.sequence, message.content,
                                    message.content_len, &data)) {
@@ -443,18 +527,58 @@ void ltv_manual_dtn_queue_run(void)
             const ltv_link_session_rx_result_t rx_result =
                 ltv_link_session_receive(&session, &event, now_us());
             if (rx_result == LTV_LINK_SESSION_RX_DATA_ACCEPTED) {
-                log_received_data(&event);
-            } else if (rx_result == LTV_LINK_SESSION_RX_ACK_ACCEPTED) {
+                ltv_link_packet_t received_packet = {0};
+                ltv_link_data_payload_t received_data = {0};
+                if (!inbox_ready ||
+                    !decode_received_data(&event, &received_packet,
+                                          &received_data)) {
+                    (void)ltv_link_session_storage_complete(&session, false,
+                                                            now_us());
+                    ESP_LOGE(TAG, "Validated DATA could not be decoded/stored; no durable ACK will be sent");
+                } else {
+                    log_received_data(&event, &received_packet, &received_data);
+                    const ltv_dtn_persist_result_t stored =
+                        ltv_dtn_queue_persistence_import_received(
+                            &inbox_persistence, &inbox,
+                            (ltv_dtn_message_id_t){
+                                .origin_id = received_packet.sender_id,
+                                .sequence = received_packet.sequence
+                            },
+                            received_data.destination_id,
+                            received_data.content, received_data.content_len);
+                    if (stored == LTV_DTN_PERSIST_OK ||
+                        stored == LTV_DTN_PERSIST_DUPLICATE) {
+                        if (!ltv_link_session_storage_complete(
+                                &session, true, now_us())) {
+                            ESP_LOGE(TAG, "Inbox commit completed but session refused storage confirmation; no ACK sent");
+                            ret = ESP_ERR_INVALID_STATE;
+                            break;
+                        }
+                        ESP_LOGI(TAG, "DATA durable record ready: id=(%u,%" PRIu32
+                                 ") result=%s; ACK_DURABLE follows confirmed NVS record",
+                                 (unsigned)received_packet.sender_id,
+                                 received_packet.sequence,
+                                 stored == LTV_DTN_PERSIST_DUPLICATE ?
+                                     "IDENTICAL_DURABLE_DUPLICATE" :
+                                     "NEW_ENTRY_COMMIT_CONFIRMED");
+                    } else {
+                        (void)ltv_link_session_storage_complete(&session, false,
+                                                                now_us());
+                        ESP_LOGE(TAG, "DATA not stored; no durable ACK sent: result=%s",
+                                 ltv_dtn_persist_result_name(stored));
+                    }
+                }
+            } else if (rx_result == LTV_LINK_SESSION_RX_DURABLE_ACK_ACCEPTED) {
                 if (!has_active_message ||
-                    ltv_dtn_queue_persistence_mark_acked_volatile(
+                    ltv_dtn_queue_persistence_mark_acked_durable(
                         &persistence, &queue, active_message_id) !=
                         LTV_DTN_PERSIST_OK) {
-                    ESP_LOGE(TAG, "Matching ACK accepted, but local ACKED_VOLATILE snapshot was not committed; message remains IN_FLIGHT in RAM");
+                    ESP_LOGE(TAG, "Matching ACK_DURABLE accepted, but local ACKED_DURABLE snapshot was not committed; message remains IN_FLIGHT in RAM");
                     ret = ESP_ERR_INVALID_STATE;
                     break;
                 }
-                ESP_LOGI(TAG, "ACK VALID: message id=(%u,%" PRIu32
-                         ") state=ACKED_VOLATILE; message retained; NVS snapshot committed",
+                ESP_LOGI(TAG, "ACK_DURABLE VALID: message id=(%u,%" PRIu32
+                         ") state=ACKED_DURABLE; local copy retained; NVS snapshot committed",
                          (unsigned)active_message_id.origin_id,
                          active_message_id.sequence);
                 has_active_message = false;
@@ -475,14 +599,14 @@ void ltv_manual_dtn_queue_run(void)
             ltv_link_packet_t reply = {0};
             const ltv_link_session_action_t action =
                 ltv_link_session_poll(&session, now_us(), &reply);
-            if (action == LTV_LINK_SESSION_ACTION_SEND_ACK) {
-                ESP_LOGW(TAG, "Valid DATA accepted; manual ARM consumed for one ACK attempt");
+            if (action == LTV_LINK_SESSION_ACTION_SEND_DURABLE_ACK) {
+                ESP_LOGW(TAG, "NVS commit confirmed; manual ARM consumed for one ACK_DURABLE attempt");
                 const ltv_manual_tx_result_t sent =
                     ltv_manual_send_one_packet(&reply, radio_in_rx);
                 radio_in_rx = sent.rx_active;
                 if (sent.result == ESP_OK && sent.physical_tx_done &&
                     ltv_link_session_tx_done(&session, now_us())) {
-                    ESP_LOGI(TAG, "ACK TxDone; receiver RAM validation acknowledged, no persistence implied");
+                    ESP_LOGI(TAG, "ACK_DURABLE TxDone; positive response follows local NVS commit; no gateway/TV Box delivery implied");
                 } else {
                     (void)ltv_link_session_tx_failed(
                         &session, sent.result == ESP_ERR_TIMEOUT);
@@ -543,8 +667,9 @@ cleanup:
         ESP_LOGE(TAG, "Manual queue service ended with %s", esp_err_to_name(ret));
     }
     ra02_radio_deinit();
+    if (inbox_nvs_opened) ltv_dtn_queue_nvs_close(&inbox_nvs_backend);
     if (nvs_opened) ltv_dtn_queue_nvs_close(&nvs_backend);
-    ESP_LOGI(TAG, "Queue service ended; local state is NVS-backed; ACKED_VOLATILE remains peer RAM validation only");
+    ESP_LOGI(TAG, "Queue service ended; sender ACKED_DURABLE records peer inbox commit only, not gateway delivery");
 }
 
 #endif

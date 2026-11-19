@@ -15,6 +15,7 @@
 #define LTV_LINK_TYPE_PONG 2u
 #define LTV_LINK_TYPE_DATA 3u
 #define LTV_LINK_TYPE_ACK 4u
+#define LTV_LINK_TYPE_ACK_DURABLE 5u
 #define LTV_LINK_HEADER_BYTES 11u
 #define LTV_LINK_PAYLOAD_MAX 32u
 #define LTV_LINK_FRAME_MAX (LTV_LINK_HEADER_BYTES + LTV_LINK_PAYLOAD_MAX)
@@ -72,7 +73,9 @@ bool ltv_link_data_payload_encode(uint16_t destination_id,
 bool ltv_link_data_payload_decode(const uint8_t *payload, size_t payload_len,
                                   ltv_link_data_payload_t *data);
 
-/* ACK references DATA message ID (data_origin_id, ACK.sequence). */
+/* ACK and ACK_DURABLE reference DATA message ID (data_origin_id, sequence).
+ * Their wire formats are identical; the distinct frame type preserves the
+ * old volatile-RAM ACK meaning. ACK_DURABLE is sent only after durable commit. */
 bool ltv_link_ack_payload_encode(uint16_t data_origin_id,
                                  uint8_t out[LTV_LINK_ACK_PAYLOAD_BYTES]);
 bool ltv_link_ack_payload_decode(const uint8_t *payload, size_t payload_len,

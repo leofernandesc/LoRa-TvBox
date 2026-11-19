@@ -88,13 +88,15 @@ menu "LoRa-TvBox: RA-02 bench"
             in-memory validation only, not durable storage or DTN delivery.
 
     config LTV_MANUAL_DTN_QUEUE_SESSION
-        bool "EXPERIMENTAL: bounded RAM message queue with manual DATA/ACK"
+        bool "EXPERIMENTAL: NVS-backed message queue with durable inbox ACK"
         depends on LTV_MANUAL_RF_PING && !LTV_MANUAL_PING_PONG_SESSION && !LTV_MANUAL_DATA_ACK_SESSION
         default n
         help
-            Opt-in bench queue image. ADD/LIST/STATUS/DROP inspect a bounded
-            NVS-backed queue; SEND <sequence> starts one DATA attempt and ARM
-            authorizes one ACK. No TX at boot, retries, or automatic forwarding.
+            Opt-in bench image. ADD/LIST/STATUS/DROP inspect a bounded,
+            NVS-backed sender queue; NODE_B also stores validated DATA in a
+            separate NVS inbox before one ACK_DURABLE attempt. Sender retains
+            its local copy after the durable ACK. No TX at boot, retries, or
+            automatic forwarding.
 
     config LTV_MANUAL_DTN_QUEUE_CAPACITY
         int "Bench queue capacity"
