@@ -94,3 +94,9 @@ Nomes, tamanho, bytes e formato de controle **não são aprovados**; poderá hav
 - Estratégia de provisionamento e renovação da PSK, mitigação de falsificação de ID dentro do grupo.
 
 Ver [VALIDATION.md](VALIDATION.md) para testes que devem anteceder qualquer afirmação de desempenho.
+
+## Apêndice de bancada — confirmações experimentais 2B.2M/P
+
+Este apêndice registra uma extensão **experimental da bancada RA-02/SX1278**, não altera nem congela o protocolo conceitual DTN acima. No codec local do protótipo, `ACK` tipo `0x04` continua significando que o peer validou DATA em RAM. O tipo adicional `ACK_DURABLE` (`0x05`) tem o mesmo payload correlacionador (origem da DATA) e ecoa a sequência do cabeçalho, mas só é emitido depois de o NODE_B confirmar `nvs_commit` da inbox `ltv_inbox`. A diferença de tipo impede reinterpretar silenciosamente ACKs antigos.
+
+O NODE_A registra esse resultado como `ACKED_DURABLE`, sem apagar a cópia local; NODE_B persiste a entrada como `STORED_DURABLE` e deduplica por `(origin_id, sequence)`. `ACK_DURABLE` não é autenticado nesta etapa, não comprova entrega a gateway/TV Box/servidor e não é ainda o ACK autenticado de gateway definido na seção 6. O formato experimental e seu comportamento são descritos em [2B.2P](BENCH_RA02_STAGE2B2P_PERSISTENT_RECEIVER_INBOX.md); sua validação física está pendente.
