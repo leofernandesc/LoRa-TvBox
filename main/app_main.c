@@ -1,0 +1,189 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "dtn_session_fsm.h"
+#include "lora_hal.h"
+#include "telemetry_codec.h"
+#include "tvbox_bridge.h"
+
+#ifdef ESP_PLATFORM
+#include "driver/uart.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+static const char *TAG = "lora_tvbox_dtn";
+
+extern ltv_radio_status_t ltv_esp_init_bus_port(const ltv_board_config_t *board, ltv_bus_port_t *out_bus);
+
+static ltv_board_preset_t selected_preset_from_kconfig(void)
+{
+#if defined(CONFIG_LTV_BOARD_HELTEC_V4)
+    return LTV_BOARD_PRESET_HELTEC_V4;
+#elif defined(CONFIG_LTV_BOARD_HELTEC_V3)
+    return LTV_BOARD_PRESET_HELTEC_V3;
+#elif defined(CONFIG_LTV_BOARD_HELTEC_V2)
+    return LTV_BOARD_PRESET_HELTEC_V2;
+#elif defined(CONFIG_LTV_BOARD_ESP32_RA02_433)
+    return LTV_BOARD_PRESET_ESP32_RA02_433;
+#else
+    return LTV_BOARD_PRESET_HELTEC_V4;
+#endif
+}
+
+static ltv_radio_hal_t g_radio;
+static ltv_sx126x_ctx_t g_sx126x;
+static ltv_sx127x_ctx_t g_sx127x;
+static ltv_bundle_store_t g_store;
+static ltv_dtn_node_t g_dtn_node;
+
+static void init_tvbox_uart(void)
+{
+    const uart_config_t uart_cfg = {
+        .baud_rate = CONFIG_LTV_TVBOX_UART_BAUD,
+        .data_bits = UART_DATA_8_BITS,
+        .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    (void)uart_driver_install((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, 2048, 2048, 0, NULL, 0);
+    (void)uart_param_config((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &uart_cfg);
+    (void)uart_set_pin((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT,
+                       CONFIG_LTV_TVBOX_UART_TX_GPIO,
+                       CONFIG_LTV_TVBOX_UART_RX_GPIO,
+                       UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+}
+
+static void poll_tvbox_serial_bridge(uint32_t now_s)
+{
+    static uint8_t frame_buf[LTV_TVB_MAX_COBS_FRAME];
+    static size_t frame_pos = 0u;
+    uint8_t byte = 0u;
+
+    while (uart_read_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &byte, 1u, 0) == 1) {
+        if (frame_pos < sizeof(frame_buf)) {
+            frame_buf[frame_pos++] = byte;
+        } else {
+            frame_pos = 0u;
+        }
+        if (byte == 0x00u) {
+            uint8_t msg_type = 0u;
+            uint8_t seq = 0u;
+            uint8_t body[LTV_TVB_MAX_BODY_BYTES];
+            size_t body_len = 0u;
+            if (ltv_tvb_unpack_frame(frame_buf, frame_pos, &msg_type, &seq,
+                                     body, sizeof(body), &body_len)) {
+                if (msg_type == LTV_TVB_MSG_PING) {
+                    uint8_t resp[32];
+                    size_t rlen = ltv_tvb_pack_frame(LTV_TVB_MSG_PONG, seq, NULL, 0u, resp, sizeof(resp));
+                    if (rlen > 0u) {
+                        uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
+                    }
+                    g_dtn_node.cfg.tvbox_durable_ready = true;
+                } else if (msg_type == LTV_TVB_MSG_PUSH_TX_ITEM && body_len >= 2u) {
+                    /* body[0] = priority, body[1..] = compressed payload or message bytes */
+                    (void)ltv_store_enqueue_bundle(&g_store, body[0], now_s, &body[1], body_len - 1u, NULL);
+                    uint8_t resp[32];
+                    size_t rlen = ltv_tvb_pack_frame(LTV_TVB_MSG_STORAGE_ACK, seq, NULL, 0u, resp, sizeof(resp));
+                    if (rlen > 0u) {
+                        uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
+                    }
+                }
+            }
+            frame_pos = 0u;
+        }
+    }
+}
+
+void app_main(void)
+{
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ESP_ERROR_CHECK(nvs_flash_init());
+    }
+
+    ltv_board_config_t board;
+    ltv_lora_make_board_config(selected_preset_from_kconfig(), &board);
+    board.pins.mosi_gpio = CONFIG_LTV_PIN_SPI_MOSI;
+    board.pins.miso_gpio = CONFIG_LTV_PIN_SPI_MISO;
+    board.pins.sck_gpio = CONFIG_LTV_PIN_SPI_SCK;
+    board.pins.nss_gpio = CONFIG_LTV_PIN_SPI_NSS;
+    board.pins.rst_gpio = CONFIG_LTV_PIN_RADIO_RST;
+    board.pins.busy_gpio = CONFIG_LTV_PIN_RADIO_BUSY;
+    board.pins.dio_irq_gpio = CONFIG_LTV_PIN_RADIO_DIO_IRQ;
+    board.pins.vext_gpio = CONFIG_LTV_PIN_VEXT_CTRL;
+    board.pins.fem_csd_gpio = CONFIG_LTV_PIN_FEM_CSD;
+    board.pins.fem_cps_gpio = CONFIG_LTV_PIN_FEM_CPS;
+
+#if defined(CONFIG_LTV_RF_BAND_433_ISM)
+    board.band = LTV_BAND_433_ISM;
+#else
+    board.band = LTV_BAND_915_928;
+#endif
+
+    ltv_bus_port_t bus;
+    if (ltv_esp_init_bus_port(&board, &bus) != LTV_RADIO_OK) {
+        ESP_LOGE(TAG, "Failed to initialize SPI/GPIO bus for LoRa transceiver");
+        return;
+    }
+
+    if (board.chip == LTV_CHIP_SX1262 || board.chip == LTV_CHIP_SX1268) {
+        (void)ltv_sx126x_bind(&g_radio, &g_sx126x, &board, &bus);
+    } else {
+        (void)ltv_sx127x_bind(&g_radio, &g_sx127x, &board, &bus);
+    }
+
+    ltv_dtn_node_cfg_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.node_id = (uint16_t)CONFIG_LTV_NODE_ID;
+#if defined(CONFIG_LTV_NODE_ROLE_GATEWAY)
+    cfg.role = LTV_ROLE_GATEWAY_FIXED;
+    cfg.beacon_interval_ms = 5000u;
+#else
+    cfg.role = LTV_ROLE_BOAT_MOBILE;
+    cfg.beacon_interval_ms = 8000u;
+#endif
+    ltv_lora_make_band_plan(board.band, (CONFIG_LTV_BURST_BW_KHZ == 500), &cfg.band_plan);
+    cfg.band_plan.ctrl_freq_hz = (uint32_t)CONFIG_LTV_CTRL_FREQ_HZ;
+    cfg.band_plan.discovery_mod.freq_hz = cfg.band_plan.ctrl_freq_hz;
+    cfg.band_plan.data_base_freq_hz = (uint32_t)CONFIG_LTV_DATA_BASE_FREQ_HZ;
+    cfg.band_plan.data_channel_count = (uint8_t)CONFIG_LTV_DATA_CHANNEL_COUNT;
+    cfg.band_plan.burst_fast_mod.bw_khz = (uint16_t)CONFIG_LTV_BURST_BW_KHZ;
+    cfg.band_plan.burst_fast_mod.sf = (uint8_t)CONFIG_LTV_BURST_SF;
+    cfg.band_plan.burst_fast_mod.cr_denom = (uint8_t)CONFIG_LTV_BURST_CR_DENOM;
+    cfg.band_plan.burst_fast_mod.tx_power_dbm = (int8_t)CONFIG_LTV_TX_POWER_DBM;
+    cfg.max_burst_packets = (uint8_t)CONFIG_LTV_MAX_BURST_PACKETS;
+#if defined(CONFIG_LTV_ADR_ENABLE)
+    cfg.adr_enabled = true;
+#endif
+    /* Provisioned prototype group key (override via NVS in field deployment) */
+    memcpy(cfg.network_psk, "LORA-DTN-UEA-V2!", 16u);
+
+    ltv_store_init(&g_store, cfg.node_id);
+    init_tvbox_uart();
+
+    if (!ltv_dtn_node_init(&g_dtn_node, &cfg, &g_radio, &g_store)) {
+        ESP_LOGE(TAG, "Radio initialization failed (preset=%d, freq=%lu Hz)",
+                 (int)board.preset, (unsigned long)cfg.band_plan.ctrl_freq_hz);
+        return;
+    }
+
+    ESP_LOGI(TAG, "LoRa-TvBox DTN v2 started: node=%u role=%u band=%s burst=%ukHz/SF%u",
+             cfg.node_id, (unsigned)cfg.role,
+             (board.band == LTV_BAND_915_928) ? "915-928MHz" : "433MHz",
+             (unsigned)cfg.band_plan.burst_fast_mod.bw_khz,
+             (unsigned)cfg.band_plan.burst_fast_mod.sf);
+
+    for (;;) {
+        uint64_t now_us = (uint64_t)esp_timer_get_time();
+        poll_tvbox_serial_bridge((uint32_t)(now_us / 1000000ull));
+        ltv_dtn_node_tick(&g_dtn_node, now_us);
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+#endif

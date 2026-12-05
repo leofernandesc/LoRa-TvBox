@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.16)
+project(lora_tvbox_host_tests C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+add_executable(test_lora_dtn_host
+    test_all.c
+    "${REPO_ROOT}/components/lora_hal/lora_common.c"
+    "${REPO_ROOT}/components/lora_hal/sx126x_driver.c"
+    "${REPO_ROOT}/components/lora_hal/sx127x_driver.c"
+    "${REPO_ROOT}/components/lora_hal/mock_air_driver.c"
+    "${REPO_ROOT}/components/telemetry_codec/telemetry_codec.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_wire.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_bundle_store.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_session_fsm.c"
+    "${REPO_ROOT}/components/tvbox_bridge/tvbox_bridge.c"
+)
+
+target_include_directories(test_lora_dtn_host PRIVATE
+    "${REPO_ROOT}/components/lora_hal/include"
+    "${REPO_ROOT}/components/telemetry_codec/include"
+    "${REPO_ROOT}/components/dtn_protocol/include"
+    "${REPO_ROOT}/components/tvbox_bridge/include"
+)
+
+if(UNIX)
+    target_link_libraries(test_lora_dtn_host PRIVATE m)
+endif()

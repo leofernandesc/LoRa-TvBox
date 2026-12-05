@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "lora_common.c"
+        "sx126x_driver.c"
+        "sx127x_driver.c"
+        "mock_air_driver.c"
+        "esp_bus_port.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        driver
+        esp_timer
+)

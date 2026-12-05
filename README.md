@@ -1,42 +1,76 @@
-# LoRa-TvBox — rede oportunista LoRa/DTN para embarcações
+# LoRa-TvBox — Rede DTN Móvel em Rajadas (Heltec LoRa V4/V3/V2 & Bancada 433 MHz + TV Box)
 
-> **Estado:** proposta arquitetural v1.0 **para revisão pelo orientador**. Ainda **não existe firmware implementado** neste repositório.
+Implementação completa da arquitetura **LoRa/DTN (Delay-Tolerant Networking)** orientada a **aproveitar ao máximo cada janela de contato móvel**, integrando **TV Boxes recondicionadas (Armbian Linux + SQLite WAL)** a módulos LoRa baseados em **ESP-IDF**.
 
-## Documento principal
+## 1. Placas e Perfis RF Suportados
 
-**[Ler a Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md)** — síntese objetiva dos componentes, fluxos de comunicação, decisões arquiteturais e pendências para discutir com o orientador.
+O projeto tem como **target principal a Heltec WiFi LoRa 32 V4**, mantendo abstração de hardware (`components/lora_hal`) parametrizável para placas irmãs e bancada **433 MHz**:
 
-## Visão geral
+| Perfil / Preset | Chipset & Rádio | Banda Padrão | Configuração de Rajada Alvo | Arquivo `sdkconfig` |
+|---|---|---|---|---|
+| **Heltec WiFi LoRa 32 V4 (Padrão)** | `ESP32-S3` + `SX1262` + Front-End PA | **915–928 MHz** | **BW 500 kHz, SF7, CR 4/5**, Explicit, CRC On, 255 B | `sdkconfig.defaults` |
+| **Heltec WiFi LoRa 32 V3** | `ESP32-S3` + `SX1262` | **915–928 MHz** | **BW 500 kHz, SF7, CR 4/5**, Explicit, CRC On, 255 B | `sdkconfig.heltec_v3` |
+| **Heltec WiFi LoRa 32 V2 / RFM95** | `ESP32` + `SX1276` | **915–928 MHz** | **BW 500 kHz, SF7, CR 4/5**, Explicit, CRC On, 255 B | `sdkconfig.heltec_v2_sx1276` |
+| **Bancada 433 MHz (RA-02 / SX1278)** | `ESP32` + `SX1278` (ou `SX1268`) | **433,05–434,79 MHz** | **BW 500 kHz** (ou 250/125 kHz), **SF7, CR 4/5**, 255 B | `sdkconfig.bench_433_ra02` |
 
-Embarcações de rios amazônicos geram medições ambientais georreferenciadas (temperatura, CO, CO₂, GPS) e podem ficar muito tempo sem internet. Elas trocam registros de modo oportunista e transportam informações próprias e de terceiros até **gateways fixos em terra**, instalados em portos ou comunidades. Os gateways gravam os dados localmente e sincronizam uma **base central pela internet**.
+## 2. Sequência do Protocolo de 5 Estágios (`components/dtn_protocol`)
 
-- **Hardware de referência:** Heltec LoRa V4 (a confirmar variante/revisão WiFi LoRa 32 V4; ESP32-S3 + SX1262).
-- **Implementação atual prevista:** ESP-IDF nativo; **LoRa P2P**, não LoRaWAN; protocolo **DTN** próprio.
-- **Descoberta:** beacons iniciais **10 s ±2 s** nos barcos e **5 s ±1 s** nos gateways; estabelecimento imediato de sessão após detecção. Tempos experimentais, condicionados a ToA/energia/regulamentação.
-- **Entre barcos:** uma sessão por rádio; troca bidirecional **half-duplex**, alternada em pequenos lotes, **um registro por pacote**, dados recentes primeiro; envio direto, sem inventário obrigatório; *best-effort*, sem retransmissão imediata obrigatória.
-- **Durante sessões:** snapshot inicial dos registros; novos dados entram em sessões seguintes; tratamento de duplicatas assíncrono no datalogger. Reencontros reiniciam pelos mais recentes, com cooldown por vizinho depois de sessões concluídas.
-- **Gateways:** têm prioridade, detectados também por janelas periódicas de escuta durante sessões barco–barco. Recebem todos os registros disponíveis no barco, inclusive de terceiros.
-- **Retenção:** apenas **ACK autenticado após armazenamento durável no gateway** autoriza apagar o registro confirmado no barco; gateway sincroniza depois com servidor central em fila persistente.
-- **Identidade e tempo:** registro = ID da embarcação de origem + contador persistente, com UTC do GPS como referência temporal.
-- **Segurança de primeira versão:** PSK comum, handshake e chave de sessão para integridade/autenticidade de mensagens e proteção anti-replay; sem criptografia de conteúdo ou assinatura fim a fim.
-- **Armazenamento em aberto:** TV Box com Linux/SQLite **ou** microSD. Não assumir que a Heltec guardará o histórico integral na RAM/flash interna.
+1. **Discovery (`LTV_PKT_BEACON`):** identificação rápida de nós próximos, papel (`BOAT` ou `GATEWAY`), contagem de urgência, *digest* de inventário de 32 bits e suporte a escalonamento de porta pelo Gateway.
+2. **Handshake (`LTV_PKT_HS_OFFER` / `LTV_PKT_HS_ACCEPT`):** negociação de canal ortogonal de dados, perfil RF inicial e troca de **Inventário Compacto** (*Contiguous Watermarks* + **Filtro de Bloom de 512 bits**) para nunca retransmitir pacotes que o vizinho já possui.
+3. **Data Burst (`LTV_PKT_DATA_BURST`):** transferência contínua de até **32 pacotes de 255 bytes** por rajada (~99,9 ms por pacote cheio em SF7/BW500), com verificação prévia de canal via **CAD** (*Channel Activity Detection*), **4 filas de prioridade** (mensagens pequenas/urgentes primeiro) e **fragmentação automática** para mensagens grandes.
+4. **Selective ACK (`LTV_PKT_SACK`):** confirmação em quadro único com **bitmap de 32 bits** (`rx_bitmap`), métricas `RSSI`/`SNR` para **adaptação dinâmica de SF, BW e potência (ADR)**, e tag MAC autenticada por PSK.
+5. **Store-Carry-Forward (`dtn_bundle_store` + `tvbox_daemon`):** replicação multi-salto entre embarcações (mantendo cópia local após SACK de barco) e expurgo seguro apenas mediante **`GATEWAY_CUSTODY` SACK autenticado** após persistência durável no Gateway.
 
-## Escopo e documentação
+## 3. Truncamento Binário de GPS e Sensores (`components/telemetry_codec`)
 
-Nesta fase, o desenvolvimento é da **comunicação LoRa/DTN no ESP32**. Integração de sensores, driver concreto de armazenamento, aplicação de gateway conectada à internet e interface de usuário ficam **fora do escopo imediato**, embora seus contratos sejam considerados na arquitetura.
+Projetado para os sensores do protótipo (**GPS, DHT11, MQ-7 e MQ-135**):
+- **Amostra autônoma:** truncada de ~128 bytes (JSON) para **18 bytes** em ponto fixo (precisão GPS `< 1,7 m` na Bacia Amazônica, temperatura em passos de `0,25 °C`, umidade `1%`, `CO` 10 bits, `CO₂` 12 bits).
+- **Bloco Delta (`Telemetry Chunk`):** empacota **1 âncora (18 B) + até 31 leituras delta (7 B cada) = 32 leituras completas em 237 bytes** dentro de um único pacote LoRa de 255 bytes!
 
-- [Proposta Arquitetural v1.0](docs/PROPOSTA_ARQUITETURAL_V1.md) — apresentação para o orientador.
-- [Arquitetura detalhada](docs/ARCHITECTURE.md).
-- [Protocolo conceitual](docs/PROTOCOL.md).
-- [Registro das decisões e pendências](docs/DECISIONS.md).
-- [Estratégia de validação](docs/VALIDATION.md).
-- [ESP-IDF e ferramentas](docs/TOOLING.md).
-- [Análise do legado](docs/LEGACY_REVIEW.md).
+## 4. Documentação Técnica (`docs/`)
 
-## Referências
+| Documento | Conteúdo |
+|---|---|
+| **[Arquitetura do Sistema (v2.0)](docs/ARCHITECTURE.md)** | Visão fim-a-fim, diagramas de blocos TV Box ↔ ESP32, topologia fluvial e evolução frente ao protótipo do artigo PDF |
+| **[Especificação Binária do Protocolo DTN](docs/PROTOCOL.md)** | Layout byte a byte dos 5 estágios (`BEACON`, `HS_OFFER`/`ACCEPT`, `DATA_BURST`, `SACK`), Bloom Filter de 512 bits, ADR e prioridades |
+| **[Truncamento e Compressão de Sensores](docs/TELEMETRY_COMPRESSION.md)** | Quantização em ponto fixo de 18 B e blocos delta de 7 B/amostra para **GPS, DHT11, MQ-7 e MQ-135** |
+| **[Hardware, Pinagem e Perfis RF](docs/HARDWARE_AND_RF.md)** | Tabelas de GPIO/SPI para **Heltec V4, V3, V2 e RA-02 433 MHz**, plano ANATEL `915–928 MHz` e erratas Semtech para `BW 500 kHz` |
+| **[Daemon da TV Box e Ponte COBS](docs/TVBOX_DAEMON.md)** | Esquema SQLite (`WAL`), quadro serial `COBS + CRC16-CCITT` (`921.600 bps`) e configuração `systemd` no Armbian Linux |
+| **[Simulações de Rede e Testes](docs/SIMULATION_AND_TESTS.md)** | Modelo físico de propagação fluvial, benchmarks comparativos (`915 MHz` vs `433 MHz` vs legado) e execução das suítes C e Python |
+| **[Revisão Histórica do Legado](docs/LEGACY_REVIEW.md)** | Notas de análise conceitual do protótipo anterior |
 
-- [Protótipo anterior — tv-box_baniwa](https://github.com/danilo-uea/tv-box_baniwa): experiência de integração serial/SQLite, **não** protocolo DTN a portar.
-- [Moreira et al., SBCUP 2026](https://sol.sbc.org.br/index.php/sbcup/article/view/43309): caracterização/otimização de parâmetros do enlace LoRa, não especificação de DTN.
-- [Documentação oficial ESP-IDF](https://docs.espressif.com/projects/esp-idf/).
+## 5. Estrutura de Diretórios
 
-**Nota:** escolhas aprovadas nesta documentação foram discutidas para **proposta ao orientador**; não representam testes de campo, conformidade RF verificada ou decisão final de implementação.
+- `components/lora_hal/` — HAL unificado e drivers `SX1262/SX1268` (incluindo correção de modulação 500 kHz `0x0889` e FEM da Heltec V4), `SX1276/SX1278` (incluindo Errata 2.1 para 500 kHz `0x36`/`0x3A`) e meio RF virtual.
+- `components/telemetry_codec/` — Codec bit-packed de 18 B e compressor delta de 7 B/amostra.
+- `components/dtn_protocol/` — Serialização binária, Bloom filter, fragmentação/remontagem, prioridades, ADR e máquina de estados de 5 fases.
+- `components/tvbox_bridge/` — Ponte serial de alta velocidade (`921600 bps`) usando **COBS + CRC16-CCITT**.
+- `tvbox_daemon/` — Daemon Python + **SQLite (modo WAL)** para a TV Box recondicionada (Armbian).
+- `sim/` — Simulador de rede móvel LoRa/DTN comparando o protocolo legado do artigo, envio ingênuo e rajadas com SACK/ADR em 915 MHz e 433 MHz.
+- `tests/` — Suítes automatizadas de testes em host C (`tests/host/`) e Python (`tests/test_python_suite.py`).
+
+## 6. Como Compilar, Testar e Rodar Simulações
+
+### Testes em Host C (CMake + Ninja / GCC / Clang / MSVC)
+```bash
+cmake -S tests/host -B build_host
+cmake --build build_host
+./build_host/test_lora_dtn_host
+```
+
+### Testes do Daemon TV Box (SQLite + COBS + Codec) e Simulador de Rede
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+python -m sim.run_simulations
+```
+
+### Build ESP-IDF para Placas Físicas
+```bash
+# Target padrão: Heltec WiFi LoRa 32 V4 (915-928 MHz, BW 500 kHz, SF7)
+idf.py set-target esp32s3
+idf.py build
+
+# Alternativa: Bancada 433 MHz (ESP32 + RA-02 SX1278)
+idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.bench_433_ra02" set-target esp32
+idf.py build
+```

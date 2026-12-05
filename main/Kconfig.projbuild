@@ -1,0 +1,189 @@
+menu "LoRa-TvBox DTN Configuration"
+
+    choice LTV_BOARD_PRESET
+        prompt "Target Board / Radio Hardware Preset"
+        default LTV_BOARD_HELTEC_V4
+        help
+            Select the hardware board preset. Individual SPI/GPIO pins and RF
+            frequency band parameters can still be customized below.
+
+        config LTV_BOARD_HELTEC_V4
+            bool "Heltec WiFi LoRa 32 V4 (ESP32-S3 + SX1262 + FEM, 915 MHz default)"
+        config LTV_BOARD_HELTEC_V3
+            bool "Heltec WiFi LoRa 32 V3 (ESP32-S3 + SX1262, 915 MHz)"
+        config LTV_BOARD_HELTEC_V2
+            bool "Heltec WiFi LoRa 32 V2 / ESP32 + SX1276/RFM95 (915 MHz)"
+        config LTV_BOARD_ESP32_RA02_433
+            bool "ESP32 + Ai-Thinker RA-02 / SX1278 (433 MHz Test Bench)"
+        config LTV_BOARD_CUSTOM_SX126X
+            bool "Custom ESP32/S3 + SX1262/SX1268 Board"
+        config LTV_BOARD_CUSTOM_SX127X
+            bool "Custom ESP32/S3 + SX1276/SX1278 Board"
+    endchoice
+
+    choice LTV_NODE_ROLE
+        prompt "DTN Node Role"
+        default LTV_NODE_ROLE_BOAT
+        config LTV_NODE_ROLE_BOAT
+            bool "Mobile Boat Node (Store-Carry-Forward + Sensors + TV Box)"
+        config LTV_NODE_ROLE_GATEWAY
+            bool "Fixed Terrestrial Gateway (Durable Custody + Slot Coordinator)"
+    endchoice
+
+    config LTV_NODE_ID
+        int "Persistent DTN Node ID (1..254 for compact 1-byte origin, up to 65534)"
+        default 1
+        range 1 65534
+
+    choice LTV_RF_BAND
+        prompt "RF Frequency Band Profile"
+        default LTV_RF_BAND_915_AU if !LTV_BOARD_ESP32_RA02_433
+        default LTV_RF_BAND_433_ISM if LTV_BOARD_ESP32_RA02_433
+        help
+            915-928 MHz is the production target (AU915/ANATEL wideband 500 kHz).
+            433 MHz allows bench validation with inexpensive RA-02 (SX1278) or
+            SX1268 modules using the exact same DTN burst state machine.
+
+        config LTV_RF_BAND_915_AU
+            bool "915-928 MHz ISM (Control 915.5 MHz, Data Burst 916.5..927.5 MHz)"
+        config LTV_RF_BAND_433_ISM
+            bool "433.05-434.79 MHz ISM Test Profile (Default 433.92 MHz)"
+    endchoice
+
+    config LTV_CTRL_FREQ_HZ
+        int "Discovery / Handshake Control Frequency (Hz)"
+        default 915500000 if LTV_RF_BAND_915_AU
+        default 433300000 if LTV_RF_BAND_433_ISM
+        range 410000000 960000000
+
+    config LTV_DATA_BASE_FREQ_HZ
+        int "Base Data Burst Channel Frequency (Hz)"
+        default 916500000 if LTV_RF_BAND_915_AU
+        default 433920000 if LTV_RF_BAND_433_ISM
+        range 410000000 960000000
+
+    config LTV_DATA_CHANNEL_COUNT
+        int "Number of Orthogonal Data Burst Channels"
+        default 8 if LTV_RF_BAND_915_AU
+        default 1 if LTV_RF_BAND_433_ISM
+        range 1 16
+
+    config LTV_BURST_BW_KHZ
+        int "Target Data Burst Bandwidth (kHz: 125, 250, or 500)"
+        default 500
+        range 125 500
+        help
+            Ideal DTN burst configuration uses 500 kHz, SF7, CR 4/5 (~21.87 kbps,
+            ~100 ms per 255-byte packet). Can be lowered to 250 or 125 kHz for
+            narrowband 433 MHz bench tests if desired.
+
+    config LTV_BURST_SF
+        int "Target Data Burst Spreading Factor (7..12)"
+        default 7
+        range 7 12
+
+    config LTV_BURST_CR_DENOM
+        int "Target Coding Rate Denominator (5 => 4/5, 6 => 4/6, 7 => 4/7, 8 => 4/8)"
+        default 5
+        range 5 8
+
+    config LTV_TX_POWER_DBM
+        int "Default Conducted TX Power (dBm)"
+        default 14 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_HELTEC_V2
+        default 7 if LTV_BOARD_ESP32_RA02_433
+        range 2 22
+
+    config LTV_ADR_ENABLE
+        bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
+        default y
+
+    config LTV_MAX_BURST_PACKETS
+        int "Maximum Packets per Data Burst Window (up to 32 for 32-bit SACK bitmap)"
+        default 32
+        range 1 32
+
+    menu "SPI & Radio GPIO Pin Mapping"
+        config LTV_PIN_SPI_MOSI
+            int "LoRa SPI MOSI GPIO"
+            default 10 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 27 if LTV_BOARD_HELTEC_V2
+            default 23 if LTV_BOARD_ESP32_RA02_433
+            default 10
+
+        config LTV_PIN_SPI_MISO
+            int "LoRa SPI MISO GPIO"
+            default 11 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 19 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433
+            default 11
+
+        config LTV_PIN_SPI_SCK
+            int "LoRa SPI SCK GPIO"
+            default 9 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 5 if LTV_BOARD_HELTEC_V2
+            default 18 if LTV_BOARD_ESP32_RA02_433
+            default 9
+
+        config LTV_PIN_SPI_NSS
+            int "LoRa SPI NSS (CS) GPIO"
+            default 8 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 18 if LTV_BOARD_HELTEC_V2
+            default 27 if LTV_BOARD_ESP32_RA02_433
+            default 8
+
+        config LTV_PIN_RADIO_RST
+            int "LoRa NRST GPIO"
+            default 12 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 14 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433
+            default 12
+
+        config LTV_PIN_RADIO_BUSY
+            int "SX126x BUSY GPIO (-1 if SX127x)"
+            default 13 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_CUSTOM_SX126X
+            default -1
+
+        config LTV_PIN_RADIO_DIO_IRQ
+            int "Primary Radio IRQ GPIO (DIO1 on SX126x, DIO0 on SX127x)"
+            default 14 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_CUSTOM_SX126X
+            default 26 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433 || LTV_BOARD_CUSTOM_SX127X
+            default 14
+
+        config LTV_PIN_VEXT_CTRL
+            int "Board Vext Power Control GPIO (-1 if unused)"
+            default 36 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 21 if LTV_BOARD_HELTEC_V2
+            default -1
+
+        config LTV_PIN_FEM_CSD
+            int "Heltec V4 Front-End Module Power/CSD Enable GPIO (-1 if unused)"
+            default 2 if LTV_BOARD_HELTEC_V4
+            default -1
+
+        config LTV_PIN_FEM_CPS
+            int "Heltec V4 Front-End PA Bypass/Gain CPS GPIO (-1 if unused)"
+            default 46 if LTV_BOARD_HELTEC_V4
+            default -1
+    endmenu
+
+    menu "TV Box Serial Bridge (UART / USB-CDC)"
+        config LTV_TVBOX_UART_PORT
+            int "UART Port Connected to Repurposed TV Box"
+            default 1
+            range 0 2
+
+        config LTV_TVBOX_UART_BAUD
+            int "TV Box Serial Bridge Baud Rate"
+            default 921600
+            range 115200 2000000
+
+        config LTV_TVBOX_UART_TX_GPIO
+            int "TV Box UART TX GPIO"
+            default 43 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 17
+
+        config LTV_TVBOX_UART_RX_GPIO
+            int "TV Box UART RX GPIO"
+            default 44 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
+            default 16
+    endmenu
+
+endmenu

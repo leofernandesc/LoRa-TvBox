@@ -1,96 +1,142 @@
-# Protocolo de comunicação LoRa/DTN — especificação conceitual v1.0
+# Especificação do Protocolo LoRa/DTN em Rajadas (v2.0)
 
-> **Não é um formato binário pronto para codificação.** Consolida as escolhas de planejamento da [Proposta Arquitetural v1.0](PROPOSTA_ARQUITETURAL_V1.md), sujeitas à revisão do orientador.
+Implementação de referência: [`dtn_wire.h`](../components/dtn_protocol/include/dtn_wire.h), [`dtn_wire.c`](../components/dtn_protocol/dtn_wire.c), [`dtn_bundle_store.c`](../components/dtn_protocol/dtn_bundle_store.c) e [`dtn_session_fsm.c`](../components/dtn_protocol/dtn_session_fsm.c).
 
-## 1. Modelo de comunicação
+---
 
-- **LoRa P2P raw**, não LoRaWAN. Heltec V4 com rádio SX1262 opera em **half-duplex**; transmitir e receber ocorrem em instantes diferentes.
-- **Um encontro/sessão ativa por rádio**, com turnos alternados em pequenos lotes entre barcos.
-- **Sem inventário inicial obrigatório** entre embarcações. Envio direto por prioridade temporal, um registro ambiental por pacote de dados.
-- **Duas políticas distintas:** barco↔barco **best-effort** (sem retransmissões imediatas obrigatórias) e barco→gateway **upload confirmado** (com retomada de pendentes).
-- **Registro recebido por barco ≠ entregue ao destino final**. ACK de outro barco, caso utilizado por controle de sessão, **nunca autoriza apagar o registro de origem**.
+## 1. Parâmetros Físicos e Cabeçalho Comum
 
-## 2. Descoberta de vizinhos
+### Perfil Alvo de Alta Vazão
+- **Frequência Produção:** `915–928 MHz` (`CH_CTRL = 915,5 MHz`, 8 canais ortogonais de dados `916,7 .. 925,1 MHz`).
+- **Frequência Bancada 433:** `433,05–434,79 MHz` (`CH_CTRL = 433,35 MHz`, `CH_DATA = 433,92 MHz`).
+- **Modulação de Rajada:** `BW = 500 kHz`, `SF = 7`, `CR = 4/5`, `Explicit Header`, `CRC = Habilitado`, Preâmbulo = `8 símbolos`.
+- **MTU de Rádio:** até **255 bytes** por pacote LoRa (`Time-on-Air = 99,904 ms` para 255 B).
+- **Ordem de Bytes (Endianness):** *Big-Endian* (ordem de rede) em todos os campos multi-byte.
 
-O beacon lógico `HELLO` anuncia versão de protocolo, tipo `BOAT` ou `GATEWAY`, ID e informações estritamente necessárias à descoberta. O conteúdo de beacon anterior ao handshake é **não confiável**.
+### Prefixo Comum de Todos os Quadros (2 Bytes)
+| Offset | Tamanho | Campo | Valor / Descrição |
+|---:|---:|---|---|
+| `0` | 1 B | `magic` | `0xD7` (identificador de protocolo LoRa-TvBox DTN) |
+| `1` | 1 B | `ver_type` | Bits `[7:4]` = Versão (`0x2`); Bits `[3:0]` = Tipo de pacote (`1..5`) |
 
-| Emissor | Intervalo nominal para testes | Jitter preliminar |
-|---|---:|---:|
-| Barco | **10 s** | **±2 s** |
-| Gateway fixo | **5 s** | **±1 s** |
+Tipos definidos (`ltv_pkt_type_t`):
+- `1 = LTV_PKT_BEACON` (Discovery)
+- `2 = LTV_PKT_HS_OFFER` (Handshake Iniciador)
+- `3 = LTV_PKT_HS_ACCEPT` (Handshake Respondedor)
+- `4 = LTV_PKT_DATA_BURST` (Pacote de Dados em Rajada)
+- `5 = LTV_PKT_SACK` (Selective ACK por Bitmap)
 
-Jitter/backoff devem reduzir colisões, mas não garantem descoberta. O rádio precisa estar em RX para escutar beacons; ocupado em TX não os recebe. Configuração deve ser reavaliada com SF/BW, ToA, ocupação do canal, autonomia e requisitos legais.
+---
 
-Ao detectar vizinho compatível, tentar abrir sessão **imediatamente**, sem aguardar inventário de vizinhos. Resolver negociações simultâneas com desempate por ID e backoff. Durante sessão barco–barco, prever **janelas periódicas coordenadas de escuta** para gateway. Detecção de gateway autenticado tem prioridade; trocar de sessão apenas em ponto seguro.
+## 2. Sequência das 5 Fases de Comunicação
 
-## 3. Handshake e autenticação
+```mermaid
+sequenceDiagram
+    participant B as Nó B (Escuta / Beacon)
+    participant A as Nó A (Iniciador)
 
-1. Identificar IDs e papéis declarados dos nós.
-2. Autenticar **conhecimento de PSK comum à rede**, sem transmiti-la.
-3. Usar nonces frescos e identificador de sessão para derivar uma **chave temporária de integridade/autenticação** das mensagens da sessão.
-4. Vincular MAC de integridade à identidade alegada do emissor, destinatário, ID de sessão e número/nonce de mensagem, prevenindo replay no escopo definido.
+    Note over A,B: Fase 1 — DISCOVERY (CH_CTRL)
+    B->>A: BEACON (17 B: src_id, role, caps, urgent_cnt, total_cnt, inv_digest, sched_peer)
 
-**Segurança assumida:** a PSK autentica **pertencimento ao grupo**, não identidade única independente. Um nó com PSK pode se passar por outro ID. Não haverá **criptografia do conteúdo ambiental** nem assinatura digital fim a fim dos registros. Detalhes de algoritmo, formato de MAC, comprimento de tag, derivação e ciclo de chaves **em aberto**.
+    Note over A,B: Fase 2 — HANDSHAKE & INVENTÁRIO (CH_CTRL)
+    A->>B: HS_OFFER (session_id, data_ch, SF/BW/CR, Watermarks[] + Bloom[64B])
+    B->>A: HS_ACCEPT (session_id, Watermarks[] + Bloom[64B])
 
-## 4. Identificação dos registros
+    Note over A,B: Fase 3 — DATA BURST (Salto para CH_DATA[data_ch])
+    loop slot_idx = 0 .. N-1 (até 32 pacotes de 255 B, precedido por CAD)
+        A->>B: DATA_BURST (15B Header + até 240B Payload, end_of_burst no último)
+    end
 
-- `node_id`: identidade única e persistente da embarcação.
-- `record_id = (origin_node_id, persistent_sequence)`: identifica **cada medição** e continua igual em todos os saltos. Contador não pode ser reutilizado após reinício.
-- `sender_node_id`: dispositivo que está transmitindo este **frame**, não necessariamente a origem do registro.
-- `captured_at_utc`: instante de aquisição quando GPS fornece tempo válido; metadado informa se veio de GPS, estimativa de relógio local sincronizado ou valor desconhecido.
-- Conteúdo ambiental previsto: temperatura, CO, CO₂, latitude/longitude, indicadores de validade e unidades. Esquema e codificação exatos não estão aprovados.
+    Note over A,B: Fase 4 — SELECTIVE ACK (CH_DATA[data_ch])
+    B->>A: SACK (21 B: rx_bitmap[32b], sack_flags, RSSI, SNR, ADR_rec, MAC_PSK)
 
-Datas de diferentes origens são ordenadas por recência quando confiáveis; fallback para dados sem horário válido será especificado depois. Não confundir relógio sem sincronização com relógio GPS.
+    Note over A,B: Turno Reverso Simétrico (se B possuir dados inéditos para A)
+    loop slot_idx = 0 .. M-1
+        B->>A: DATA_BURST (...)
+    end
+    A->>B: SACK (...)
 
-## 5. Sessão barco–barco (baseline aprovado)
+    Note over A,B: Fase 5 — STORE-CARRY-FORWARD
+    Note over A,B: Retém entre barcos (incrementa réplicas) | Expurga somente com GATEWAY_CUSTODY
+```
 
-1. Cada lado solicita ao **datalogger** um snapshot lógico dos registros disponíveis no começo da sessão, incluindo registros de terceiros, ordenados por recência.
-2. Novos registros coletados durante a sessão **não entram** nesse snapshot.
-3. O transmissor envia **um registro por pacote LoRa**, em pequenos lotes consecutivos; depois passa a vez ao outro barco. Tamanho do lote e controle de fluxo serão medidos, não fixados agora.
-4. O receptor faz validação mínima da integridade de frame/mensagem, coloca o pacote em **buffer limitado** e encaminha ao armazenamento de longo prazo. **Deduplicação posterior ou concorrente em segundo plano**, identificando registros pelo `record_id`, não impede os próximos recebimentos.
-5. Dados duplicados podem ocupar rádio/buffer temporariamente; o processo deve ter política explícita para indisponibilidade/lotação do datalogger. Não declarar persistência apenas porque o pacote entrou em RAM.
-6. **Sem retransmissão imediata obrigatória** de registros não recebidos. O barco emissor mantém todos os seus registros até receber ACK válido de gateway.
-7. Finalizada a sessão, não persistir cursor por vizinho. No próximo encontro, recomeçar pelos registros recentes. Aplicar **cooldown após encontros concluídos** com o mesmo ID, exceto gateways; duração a definir.
-8. Se o contato cair, retornar à descoberta. A sincronização pode ser parcial; não prometer bases iguais nem entrega garantida entre barcos.
+---
 
-**Mecanismos futuros, não requisitos do baseline:** inventário incremental, pedidos de IDs faltantes, ARQ seletivo barco↔barco, otimização de histórico antigo ou conhecimento durável do estado de vizinhos. Podem ser comparados experimentalmente se a redundância for alta.
+## 3. Formato Binário Detalhado por Pacote
 
-## 6. Sessão barco→gateway (política confiável)
+### 3.1 `BEACON` — Discovery (17 Bytes, ToA ≈ 12,5 ms em SF7/BW500)
+| Bytes | Campo | Tipo | Descrição |
+|---:|---|---|---|
+| `0..1` | `hdr` | `u8[2]` | `0xD7`, `0x21` |
+| `2..3` | `src_id` | `u16` | ID único persistente do nó emissor |
+| `4` | `role` | `u8` | `0 = BOAT_MOBILE`, `1 = GATEWAY_FIXED` |
+| `5` | `capabilities` | `u8` | Bitmask: `0x01=BW500`, `0x02=ADR`, `0x04=FRAG`, `0x08=TVBOX_DURABLE` |
+| `6` | `tx_power_dbm` | `i8` | Potência conduzida atual em dBm (permite estimar perda de percurso) |
+| `7..8` | `urgent_bundles` | `u16` | Quantidade de itens `P0_URGENT` na fila |
+| `9..10` | `total_bundles` | `u16` | Total de itens ativos na fila |
+| `11..14` | `inventory_digest` | `u32` | Hash FNV-1a de 32 bits do inventário ativo (evita abrir sessão se idênticos!) |
+| `15..16` | `scheduled_peer_id` | `u16` | ID escalonado pelo Gateway no porto (`0` = contenção aberta por CAD) |
 
-O gateway terrestre anuncia seu papel e precisa concluir **autenticação de sessão** antes que qualquer ACK possa autorizar exclusão.
+### 3.2 `HS_OFFER` / `HS_ACCEPT` — Handshake e Inventário (79 a 151 Bytes)
+| Bytes | Campo | Tipo | Descrição |
+|---:|---|---|---|
+| `0..1` | `hdr` | `u8[2]` | `0xD7`, `0x22` (`OFFER`) ou `0x23` (`ACCEPT`) |
+| `2..3` | `src_id` | `u16` | ID de quem envia o quadro de handshake |
+| `4..5` | `dst_id` | `u16` | ID do par destinatário |
+| `6..7` | `session_id` | `u16` | Identificador aleatório da sessão ativa |
+| `8` | `capabilities` | `u8` | Capacidades negociadas |
+| `9` | `data_channel_idx` | `u8` | Índice do canal ortogonal de dados para o *Data Burst* |
+| `10` | `negotiated_sf` | `u8` | Spreading Factor escolhido (`7..12`) |
+| `11` | `bw_code` | `u8` | `0 = 125 kHz`, `1 = 250 kHz`, `2 = 500 kHz` |
+| `12` | `cr_denom` | `u8` | Coding Rate (`5 => 4/5` .. `8 => 4/8`) |
+| `13` | `max_burst_packets` | `u8` | Tamanho máximo da janela de rajada (`1..32`) |
+| `14` | `watermark_count` | `u8` | Número $W \in [0, 12]$ de *watermarks* contíguos |
+| `15 .. 15+6W-1` | `watermarks` | `(u16, u32)[W]` | Pares `(origin_id, contig_seq)` já recebidos sem lacunas |
+| `15+6W .. +64` | `bloom` | `u8[64]` | **Filtro de Bloom de 512 bits ($k=3$ hashes)** para pacotes/fragmentos esparsos |
 
-- O barco oferece **todo o acervo disponível**, inclusive registros de outras origens, do mais recente para o mais antigo.
-- O gateway grava cada registro (ou confirma que já está gravado) **de modo durável e idempotente** e emite ACK autenticado relacionado ao(s) `record_id` exato(s).
-- Somente registros cobertos por **ACK válido do gateway** podem ser removidos localmente. Dados pendentes, erro de armazenamento, sessão interrompida ou ACK perdido **não** autorizam exclusão.
-- Se o barco retransmitir um registro já gravado, o gateway deve deduplicar e confirmar novamente; não assumir *exactly-once* no rádio.
-- Encerramento por interrupção é **descarregamento parcial**, mesmo que registros já confirmados tenham sido apagados. Descarregamento integral significa confirmação de todos os registros definidos para a sessão.
+### 3.3 `DATA_BURST` — Transferência em Rajada (15 B Header + 0..240 B Payload = até 255 B)
+| Bytes | Campo | Tipo | Descrição |
+|---:|---|---|---|
+| `0..1` | `hdr` | `u8[2]` | `0xD7`, `0x24` |
+| `2..3` | `session_id` | `u16` | ID da sessão negociada no handshake |
+| `4` | `burst_id` | `u8` | Contador sequencial da rajada na sessão |
+| `5` | `slot_flags` | `u8` | Bits `[7:3]` = `slot_idx (0..31)`; Bit `[2]` = `end_of_burst`; Bits `[1:0]` = `priority (0..3)` |
+| `6..7` | `origin_id` | `u16` | **ID imutável do barco criador** do dado (preservado em todos os saltos!) |
+| `8..11` | `bundle_seq` | `u32` | Sequência monotônica gerada na origem |
+| `12` | `frag_idx` | `u8` | Índice do fragmento (`0 .. frag_total - 1`) |
+| `13` | `frag_total` | `u8` | `1` para pacote único; `2..255` para mensagens grandes fragmentadas |
+| `14` | `payload_len` | `u8` | Tamanho útil em bytes (`0..240`) |
+| `15..N` | `payload` | `u8[]` | Bloco compactado de sensores/GPS ou fatia de mensagem fragmentada |
 
-**Duas confirmações separadas:**
-1. ACK **LoRa** gateway→barco: dados persistidos localmente; pode autorizar exclusão no barco.
-2. Confirmação **internet** servidor central→gateway: dados persistidos na base unificada; permite avançar fila persistente do gateway.
+### 3.4 `SACK` — Selective ACK Autenticado (21 Bytes, ToA ≈ 14 ms em SF7/BW500)
+| Bytes | Campo | Tipo | Descrição |
+|---:|---|---|---|
+| `0..1` | `hdr` | `u8[2]` | `0xD7`, `0x25` |
+| `2..3` | `session_id` | `u16` | Sessão correspondente |
+| `4..5` | `responder_id` | `u16` | ID do nó receptor que está confirmando a rajada |
+| `6` | `burst_id` | `u8` | ID da rajada confirmada |
+| `7` | `sack_flags` | `u8` | `0x01=VOLATILE`, `0x02=DURABLE_TVBOX`, `0x04=GATEWAY_CUSTODY`, `0x08=TURN_HANDOFF`, `0x10=DONE` |
+| `8..11` | `rx_bitmap` | `u32` | **Bitmap de 32 bits:** bit `k = 1` confirma recepção íntegra do `slot_idx = k` |
+| `12..13` | `last_rssi_dbm` | `i16` | RSSI medido pelo receptor no último pacote da rajada |
+| `14` | `last_snr_db` | `i8` | SNR em dB medido pelo receptor |
+| `15` | `rec_bw_sf` | `u8` | Bits `[7:6]` = BW recomendada; Bits `[3:0]` = SF recomendado pelo ADR |
+| `16` | `rec_tx_dbm` | `i8` | Potência TX recomendada para a próxima rajada |
+| `17..20` | `auth_mac_tag` | `u32` | Tag MAC derivada da `network_psk` sobre `(session_id, responder_id, burst_id, sack_flags, rx_bitmap)` |
 
-A sincronização via internet não bloqueia o encontro LoRa, mas o gateway **não pode confirmar** dados que não consegue preservar até sua entrega central. A aplicação de backend não integra esta etapa do firmware.
+---
 
-## 7. Mensagens lógicas possíveis (ainda não congeladas)
+## 4. Otimizações de Rede Implementadas
 
-| Mensagem conceitual | Papel |
-|---|---|
-| HELLO | Beacon de descoberta com tipo e ID declarados |
-| SESSION_OPEN / AUTH | Abertura e autenticação com nonces |
-| DATA | Um registro ambiental com IDs de origem e transmissor |
-| TURN / FLOW | Alternância de lotes, limites e controle de sessão |
-| GATEWAY_ACK | Confirmação autenticada da persistência do(s) registro(s) no gateway |
-| SESSION_CLOSE / ERROR | Encerramento ou falha |
-
-Nomes, tamanho, bytes e formato de controle **não são aprovados**; poderá haver fusão entre mensagens. ACKs de gateway podem confirmar IDs individuais ou conjuntos exatos, a escolher. Não criar automaticamente INV_PAGE/WANT/ARQ como requisito do baseline.
-
-## 8. Pontos de especificação posterior
-
-- Tipo/tamanho de campo, versão, serialização independente de memória C, CRC de rádio e MAC de aplicação.
-- Se um registro completo cabe no payload permitido após cabeçalhos e tag MAC; se não, rever codificação ou definir fragmentação.
-- SF, BW, CR, canal, potência, antena, ToA e conformidade RF; intervalo de TX/RX e janela de descoberta.
-- Tempo de handshake, tamanho/tempo dos turnos, cooldown, timeout, comportamento de três barcos audíveis.
-- Persistência de sequência, concorrência RX→datalogger, limite/falha de buffer, recuperação após falha, tombstone de registros já entregues.
-- Estratégia de provisionamento e renovação da PSK, mitigação de falsificação de ID dentro do grupo.
-
-Ver [VALIDATION.md](VALIDATION.md) para testes que devem anteceder qualquer afirmação de desempenho.
+1. **Supressão de Duplicatas em Duas Camadas (`ltv_store_plan_burst`):**
+   - Antes de montar qualquer rajada, o transmissor testa cada item contra os *Watermarks* contíguos e o Filtro de Bloom de 512 bits recebidos no Handshake, além do registro local `last_acked_peer`.
+2. **Escalonamento Estrito por Prioridade e Tamanho (`item_is_better`):**
+   - Ordem de transmissão: `P0_URGENT` (alertas/emergências, ordenados do **menor para o maior** payload) $\rightarrow$ `P1_TELEMETRY_RECENT` $\rightarrow$ `P2_TELEMETRY_BULK` $\rightarrow$ `P3_LARGE_FRAGMENT`.
+   - Dentro da mesma classe de telemetria, prioriza **itens com menor contagem de réplicas na rede** (acelerando a disseminação de dados raros) e **timestamps mais recentes**.
+3. **Fragmentação e Remontagem Transparentes (`ltv_store_enqueue_bundle`):**
+   - Qualquer mensagem maior que `240 bytes` é fatiada automaticamente em fragmentos numerados (`frag_idx / frag_total`), transmitida em rajadas (podendo cruzar múltiplos encontros) e remontada de forma idempotente no destino.
+4. **Adaptação Dinâmica de Enlace — ADR Oportunista (`ltv_adr_recommend`):**
+   - `SNR >= -4 dB` e `RSSI >= -106 dBm` e `perda <= 15%`: opera em **BW 500 kHz / SF7 / CR 4/5** (reduzindo potência para `10 dBm` se `RSSI > -72 dBm`).
+   - `-10 dB <= SNR < -4 dB`: migra para **SF8** com ganho extra de potência.
+   - `SNR < -10 dB` ou perda elevada: recua para **SF9 / BW 250 kHz (ou 125 kHz em 433 MHz) / CR 4/6** na potência máxima permitida pela placa.
+5. **Prevenção de Colisões Multi-Nó:**
+   - Execução de **CAD (*Channel Activity Detection*)** antes de beacons, handshakes e rajadas + **desvio para canais de dados ortogonais (`CH_DATA[session_hash % N]`)**, liberando o canal de descoberta para outros barcos.

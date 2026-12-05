@@ -1,0 +1,14 @@
+idf_component_register(
+    SRCS
+        "app_main.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        lora_hal
+        telemetry_codec
+        dtn_protocol
+        tvbox_bridge
+        driver
+        esp_timer
+        nvs_flash
+)
