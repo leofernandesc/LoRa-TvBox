@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define LTV_STORE_MAX_ITEMS          128u
+#define LTV_STORE_MAX_ITEMS          256u
 #define LTV_REASM_MAX_BUNDLES        8u
 #define LTV_REASM_MAX_FRAGS          32u
 #define LTV_REASM_MAX_TOTAL_BYTES    (LTV_REASM_MAX_FRAGS * LTV_DTN_MAX_DATA_PAYLOAD)

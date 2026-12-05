@@ -29,3 +29,23 @@ target_include_directories(test_lora_dtn_host PRIVATE
 if(UNIX)
     target_link_libraries(test_lora_dtn_host PRIVATE m)
 endif()
+
+add_library(lora_dtn_cosim SHARED
+    "${REPO_ROOT}/sim/native_c_bridge.c"
+    "${REPO_ROOT}/components/lora_hal/lora_common.c"
+    "${REPO_ROOT}/components/lora_hal/mock_air_driver.c"
+    "${REPO_ROOT}/components/telemetry_codec/telemetry_codec.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_wire.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_bundle_store.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_session_fsm.c"
+)
+
+target_include_directories(lora_dtn_cosim PRIVATE
+    "${REPO_ROOT}/components/lora_hal/include"
+    "${REPO_ROOT}/components/telemetry_codec/include"
+    "${REPO_ROOT}/components/dtn_protocol/include"
+)
+
+if(UNIX)
+    target_link_libraries(lora_dtn_cosim PRIVATE m)
+endif()

@@ -48,6 +48,7 @@ typedef struct {
     uint8_t current_burst_id;
     size_t planned_indices[LTV_DTN_MAX_BURST_SLOTS];
     size_t planned_count;
+    size_t tx_slot_cursor;
     uint32_t rx_burst_bitmap;
     uint8_t rx_expected_burst_id;
     int16_t last_rx_rssi_dbm;

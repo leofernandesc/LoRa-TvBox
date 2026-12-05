@@ -39,6 +39,12 @@ Projetado para os sensores do protótipo (**GPS, DHT11, MQ-7 e MQ-135**):
 | **[Simulações de Rede e Testes](docs/SIMULATION_AND_TESTS.md)** | Modelo físico de propagação fluvial, benchmarks comparativos (`915 MHz` vs `433 MHz` vs legado) e execução das suítes C e Python |
 | **[Revisão Histórica do Legado](docs/LEGACY_REVIEW.md)** | Notas de análise conceitual do protótipo anterior |
 
+### Resultados Visuais de Co-Simulação (`SimPy` + Código C Nativo)
+
+![Varredura de Janela de Contato RF](docs/assets/sim_contact_window_sweep.png)
+
+![Desempenho por Perfil de Embarcação Amazônica](docs/assets/sim_boat_speeds_amazon.png)
+
 ## 5. Estrutura de Diretórios
 
 - `components/lora_hal/` — HAL unificado e drivers `SX1262/SX1268` (incluindo correção de modulação 500 kHz `0x0889` e FEM da Heltec V4), `SX1276/SX1278` (incluindo Errata 2.1 para 500 kHz `0x36`/`0x3A`) e meio RF virtual.

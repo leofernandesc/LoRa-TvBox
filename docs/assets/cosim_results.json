@@ -1,0 +1,484 @@
+{
+  "sweep": [
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 2,
+      "mean_samples_ab": 0.0,
+      "mean_samples_bidir": 512.0,
+      "p10_samples_bidir": 451.2,
+      "p90_samples_bidir": 572.8,
+      "urgent_delivery_prob": 0.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 4,
+      "mean_samples_ab": 376.0,
+      "mean_samples_bidir": 1144.0,
+      "p10_samples_bidir": 1088.0,
+      "p90_samples_bidir": 1184.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 6,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 8,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 10,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 15,
+      "mean_samples_ab": 1928.0,
+      "mean_samples_bidir": 2696.0,
+      "p10_samples_bidir": 2656.0,
+      "p90_samples_bidir": 2752.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 20,
+      "mean_samples_ab": 2418.6666666666665,
+      "mean_samples_bidir": 3186.6666666666665,
+      "p10_samples_bidir": 3168.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 66.66666666666666
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 30,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 45,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 1.5s)",
+      "contact_s": 60,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 2,
+      "mean_samples_ab": 0.0,
+      "mean_samples_bidir": 512.0,
+      "p10_samples_bidir": 451.2,
+      "p90_samples_bidir": 572.8,
+      "urgent_delivery_prob": 0.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 4,
+      "mean_samples_ab": 376.0,
+      "mean_samples_bidir": 1144.0,
+      "p10_samples_bidir": 1088.0,
+      "p90_samples_bidir": 1184.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 6,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 8,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 10,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 15,
+      "mean_samples_ab": 1149.3333333333333,
+      "mean_samples_bidir": 1917.3333333333333,
+      "p10_samples_bidir": 1859.2,
+      "p90_samples_bidir": 1980.8,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 20,
+      "mean_samples_ab": 1984.0,
+      "mean_samples_bidir": 2752.0,
+      "p10_samples_bidir": 2752.0,
+      "p90_samples_bidir": 2752.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 30,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 45,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, Beacon 8.0s)",
+      "contact_s": 60,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 2,
+      "mean_samples_ab": 0.0,
+      "mean_samples_bidir": 354.6666666666667,
+      "p10_samples_bidir": 32.00000000000003,
+      "p90_samples_bidir": 476.8,
+      "urgent_delivery_prob": 0.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 4,
+      "mean_samples_ab": 208.0,
+      "mean_samples_bidir": 642.6666666666666,
+      "p10_samples_bidir": 60.800000000000054,
+      "p90_samples_bidir": 1014.4000000000001,
+      "urgent_delivery_prob": 16.666666666666664,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 6,
+      "mean_samples_ab": 229.33333333333334,
+      "mean_samples_bidir": 637.3333333333334,
+      "p10_samples_bidir": 67.2,
+      "p90_samples_bidir": 1462.4,
+      "urgent_delivery_prob": 33.33333333333333,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 8,
+      "mean_samples_ab": 557.3333333333334,
+      "mean_samples_bidir": 952.0,
+      "p10_samples_bidir": 32.00000000000003,
+      "p90_samples_bidir": 1596.8,
+      "urgent_delivery_prob": 50.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 10,
+      "mean_samples_ab": 656.0,
+      "mean_samples_bidir": 1120.0,
+      "p10_samples_bidir": 246.40000000000003,
+      "p90_samples_bidir": 1564.8,
+      "urgent_delivery_prob": 91.66666666666666,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 15,
+      "mean_samples_ab": 925.3333333333334,
+      "mean_samples_bidir": 1578.6666666666667,
+      "p10_samples_bidir": 748.8000000000001,
+      "p90_samples_bidir": 2300.8,
+      "urgent_delivery_prob": 83.33333333333334,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 20,
+      "mean_samples_ab": 1290.6666666666667,
+      "mean_samples_bidir": 2026.6666666666667,
+      "p10_samples_bidir": 1510.4,
+      "p90_samples_bidir": 2553.6,
+      "urgent_delivery_prob": 75.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 30,
+      "mean_samples_ab": 1914.6666666666667,
+      "mean_samples_bidir": 2666.6666666666665,
+      "p10_samples_bidir": 2032.0,
+      "p90_samples_bidir": 3126.4,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 33.33333333333333
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 45,
+      "mean_samples_ab": 2213.3333333333335,
+      "mean_samples_bidir": 2914.6666666666665,
+      "p10_samples_bidir": 2400.0,
+      "p90_samples_bidir": 3196.8,
+      "urgent_delivery_prob": 91.66666666666666,
+      "frag900B_delivery_prob": 66.66666666666666
+    },
+    {
+      "config": "Heltec V4 915MHz (BW500, 15% Loss + SACK)",
+      "contact_s": 60,
+      "mean_samples_ab": 2413.3333333333335,
+      "mean_samples_bidir": 3181.3333333333335,
+      "p10_samples_bidir": 3168.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 2,
+      "mean_samples_ab": 0.0,
+      "mean_samples_bidir": 232.0,
+      "p10_samples_bidir": 195.2,
+      "p90_samples_bidir": 256.0,
+      "urgent_delivery_prob": 0.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 4,
+      "mean_samples_ab": 0.0,
+      "mean_samples_bidir": 557.3333333333334,
+      "p10_samples_bidir": 544.0,
+      "p90_samples_bidir": 576.0,
+      "urgent_delivery_prob": 0.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 6,
+      "mean_samples_ab": 93.33333333333333,
+      "mean_samples_bidir": 861.3333333333334,
+      "p10_samples_bidir": 832.0,
+      "p90_samples_bidir": 896.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 8,
+      "mean_samples_ab": 418.6666666666667,
+      "mean_samples_bidir": 1186.6666666666667,
+      "p10_samples_bidir": 1152.0,
+      "p90_samples_bidir": 1216.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 10,
+      "mean_samples_ab": 744.0,
+      "mean_samples_bidir": 1512.0,
+      "p10_samples_bidir": 1475.2,
+      "p90_samples_bidir": 1536.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 15,
+      "mean_samples_ab": 960.0,
+      "mean_samples_bidir": 1728.0,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1728.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 20,
+      "mean_samples_ab": 989.3333333333334,
+      "mean_samples_bidir": 1757.3333333333333,
+      "p10_samples_bidir": 1728.0,
+      "p90_samples_bidir": 1792.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 30,
+      "mean_samples_ab": 1984.0,
+      "mean_samples_bidir": 2752.0,
+      "p10_samples_bidir": 2752.0,
+      "p90_samples_bidir": 2752.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 0.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 45,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    },
+    {
+      "config": "Bancada 433MHz RA-02 (BW125, Beacon 1.5s)",
+      "contact_s": 60,
+      "mean_samples_ab": 2432.0,
+      "mean_samples_bidir": 3200.0,
+      "p10_samples_bidir": 3200.0,
+      "p90_samples_bidir": 3200.0,
+      "urgent_delivery_prob": 100.0,
+      "frag900B_delivery_prob": 100.0
+    }
+  ],
+  "boat_speeds": [
+    {
+      "scenario": "1. Ultrapassagem Rabeta (v_rel=12 km/h)",
+      "v_rel_kmh": 12.0,
+      "mean_contact_window_s": 359.3,
+      "mean_samples_exchanged": 3346,
+      "mean_useful_kb": 58.8,
+      "p10_samples": 3325,
+      "p90_samples": 3360,
+      "urgent_p0_ok_pct": 100.0,
+      "frag_900B_ok_pct": 100.0,
+      "mean_bloom_saved_pkts": 569.6
+    },
+    {
+      "scenario": "2. Barco Recreio x Recreio (v_rel=30 km/h)",
+      "v_rel_kmh": 30.0,
+      "mean_contact_window_s": 142.8,
+      "mean_samples_exchanged": 3334,
+      "mean_useful_kb": 58.6,
+      "p10_samples": 3296,
+      "p90_samples": 3360,
+      "urgent_p0_ok_pct": 100.0,
+      "frag_900B_ok_pct": 100.0,
+      "mean_bloom_saved_pkts": 505.6
+    },
+    {
+      "scenario": "3. Recreio x Lancha (v_rel=50 km/h)",
+      "v_rel_kmh": 50.0,
+      "mean_contact_window_s": 84.5,
+      "mean_samples_exchanged": 3344,
+      "mean_useful_kb": 58.8,
+      "p10_samples": 3328,
+      "p90_samples": 3360,
+      "urgent_p0_ok_pct": 100.0,
+      "frag_900B_ok_pct": 100.0,
+      "mean_bloom_saved_pkts": 526.5
+    },
+    {
+      "scenario": "4. Lancha Expresso x Expresso (v_rel=75 km/h)",
+      "v_rel_kmh": 75.0,
+      "mean_contact_window_s": 54.7,
+      "mean_samples_exchanged": 2805,
+      "mean_useful_kb": 49.3,
+      "p10_samples": 1635,
+      "p90_samples": 3360,
+      "urgent_p0_ok_pct": 90.0,
+      "frag_900B_ok_pct": 65.0,
+      "mean_bloom_saved_pkts": 424.1
+    },
+    {
+      "scenario": "5. Expresso em Curva de Igarape (v_rel=85 km/h)",
+      "v_rel_kmh": 85.0,
+      "mean_contact_window_s": 44.8,
+      "mean_samples_exchanged": 2338,
+      "mean_useful_kb": 41.1,
+      "p10_samples": 928,
+      "p90_samples": 3360,
+      "urgent_p0_ok_pct": 80.0,
+      "frag_900B_ok_pct": 35.0,
+      "mean_bloom_saved_pkts": 357.6
+    }
+  ],
+  "river_basin_6h": {
+    "sim_hours": 6.0,
+    "boats_count": 7,
+    "gateways_count": 2,
+    "total_chunks_generated": 172,
+    "total_samples_generated": 5504,
+    "chunks_delivered_to_gateway": 88,
+    "samples_delivered_to_gateway": 2816,
+    "delivery_ratio_pct": 51.2,
+    "remote_rabeta_chunks_delivered_multihop": 20,
+    "boat_to_boat_encounters": 28,
+    "gateway_offload_sessions": 9,
+    "gateway_custody_purges": 185,
+    "median_latency_min": 67.1,
+    "p90_latency_min": 156.0,
+    "mean_hops": 1.83,
+    "max_hops": 4
+  }
+}

@@ -69,11 +69,34 @@ cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsD
 4. Fluxo completo multi-salto (`Barco 1 <-> Barco 2 -> Gateway Terrestre`) tanto em **915 MHz** quanto em **433 MHz**, com perda aleatória de `10%` no canal RF, economia por Filtro de Bloom, remontagem de mensagem fragmentada de `900 bytes` e expurgo exclusivo após `GATEWAY_CUSTODY` autenticado.
 5. Codificação/decodificação `COBS + CRC16-CCITT` e rejeição de corrupção de bits.
 
-### 3.2 Suíte Python e Simulações
+### 3.2 Suíte Python e Simulações Rápidas
 ```bash
 # Testes unitários e de integração SQLite + COBS + Codec + Simulador
 python -m unittest discover -s tests -p "test_*.py" -v
 
-# Executar todos os cenários comparativos de simulação
+# Executar todos os cenários comparativos básicos
 python -m sim.run_simulations
 ```
+
+### 3.3 Co-Simulação por Eventos Discretos (`SimPy` + `NetworkX` + `SciPy` + Código C Nativo via `ctypes`)
+O script [`sim/simpy_cosim_experiments.py`](../sim/simpy_cosim_experiments.py) carrega a biblioteca compartilhada compilada diretamente do código C do firmware (`build_host/lora_dtn_cosim.dll` via [`sim/native_c_bridge.c`](../sim/native_c_bridge.c)) e executa três experimentos completos:
+1. **Varredura de Janela de Contato (`2 s` a `60 s`):** avalia o impacto do intervalo de beacon (`1,5 s` vs `8,0 s`), perda de pacotes (`15%` com recuperação via `Selective ACK`) e banda (`915 MHz BW500` vs `433 MHz BW125`).
+2. **Monte Carlo de Embarcações Amazônicas (`12 km/h` a `85 km/h`):** trajetórias com sombreamento estocástico correlacionado (`SciPy`).
+3. **Rede Fluvial Multi-Salto de 6 Horas (`SimPy` + `NetworkX`):** 7 embarcações e 2 Gateways terrestres transportando amostras de comunidades isoladas por até 4 saltos.
+
+```powershell
+# Instalar dependências científicas no ambiente virtual
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-sim.txt
+
+# Executar a co-simulação e gerar gráficos PNG + JSON em docs/assets/
+.\.venv\Scripts\python.exe -m sim.simpy_cosim_experiments
+```
+
+Gráficos gerados automaticamente em `docs/assets/`:
+
+![Varredura de Janela de Contato RF](assets/sim_contact_window_sweep.png)
+
+![Desempenho por Perfil de Embarcação Amazônica](assets/sim_boat_speeds_amazon.png)
+
+Dados brutos em JSON: [`docs/assets/cosim_results.json`](assets/cosim_results.json)
