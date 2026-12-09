@@ -1,4 +1,5 @@
 #include "dtn_wire_v4.h"
+#include "dtn_fragment_v4.h"
 #include <string.h>
 
 _Static_assert(LTV_DTN_V4_MAX_DATA_PAYLOAD == 220u, "unexpected V4 DATA limit");
@@ -32,6 +33,10 @@ static bool valid_body(const ltv_auth_session_t *s, const uint8_t *p,
         return ltv_decode_data_burst(p,n,&f) &&
                f.session_id == s->session_id &&
                f.payload_len <= LTV_DTN_V4_MAX_DATA_PAYLOAD;
+    }
+    case LTV_V4_PKT_DATA_PIECE: {
+        ltv_data_burst_frame_t f; uint8_t total, part;
+        return ltv_v4_piece_decode(p,n,&f,&total,&part) && f.session_id==s->session_id;
     }
     case LTV_PKT_EMPTY_TURN: {
         uint16_t sid; uint8_t burst;
