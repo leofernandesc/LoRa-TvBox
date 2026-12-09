@@ -7,6 +7,7 @@
 #define LTV_V4_MAX_PEERS 16u
 #define LTV_V4_PEER_INTERVAL_US 30000000ull
 #define LTV_V4_PEER_MAX_BACKOFF_US 240000000ull
+#define LTV_V4_PEER_INBOUND_COOLDOWN_US 5000000ull
 
 /* Scheduler only: no radio, no keys, no remote state. Single owner, monotonic
  * microseconds. Configured IDs are authorization candidates, not authenticated
@@ -46,7 +47,9 @@ uint16_t ltv_v4_peers_pick(ltv_v4_peers_t *p,uint64_t now);
 bool ltv_v4_peers_accept(ltv_v4_peers_t *p,uint16_t peer,uint64_t now);
 /* Complete reservation once. AUTHENTICATED means fresh mutual handshake
  * AND successful encounter as reported by the integrating FSM. Failure
- * uses capped exponential cooldown; no permanent block or custody. */
+ * uses capped exponential cooldown for outbound pairs; inbound pairs use
+ * a short independent cooldown to avoid asymmetric retry starvation.
+ * No permanent block or custody. */
 bool ltv_v4_peers_finish(ltv_v4_peers_t *p,uint16_t peer,
                          ltv_v4_peer_result_t result,uint64_t now);
 const ltv_v4_peer_t *ltv_v4_peers_get(const ltv_v4_peers_t *p,uint16_t peer);

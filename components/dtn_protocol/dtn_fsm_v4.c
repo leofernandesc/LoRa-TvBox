@@ -17,6 +17,23 @@ static uint64_t gap(const ltv_v4_node_t *n)
 { return 1500000ull+toa(n,255u); }
 static uint64_t retry(const ltv_v4_node_t *n)
 { return 1500000ull+2u*toa(n,255u); }
+/* Timing PRNG is separate from all session nonce generation. */
+static uint32_t jitter(ltv_v4_node_t *n,uint32_t max)
+{
+    uint32_t x=n->timing_rng;
+    x^=x<<13;x^=x>>17;x^=x<<5;n->timing_rng=x;
+    return x%(max+1u);
+}
+static void refill_airtime(ltv_v4_node_t *n,uint64_t now)
+{
+    uint64_t add=(now-n->airtime_refill_at)/LTV_V4_AUTO_AIRTIME_REFILL_DIV;
+    if(!add)return;
+    uint64_t room=LTV_V4_AUTO_AIRTIME_CAP_US-n->airtime_credit_us;
+    n->airtime_credit_us+=add<room?add:room;
+    /* Discard excess at the cap, keep sub-unit time otherwise. */
+    n->airtime_refill_at=add>=room?now:
+        n->airtime_refill_at+add*LTV_V4_AUTO_AIRTIME_REFILL_DIV;
+}
 static bool receive(ltv_v4_node_t *n)
 {
     if(n->radio->start_rx_continuous(n->radio)==LTV_RADIO_OK) return true;
@@ -38,7 +55,7 @@ static void end_encounter(ltv_v4_node_t *n,bool complete)
             n->state=LTV_V4_NODE_FAULT;(void)n->radio->standby(n->radio);
         }
         n->cfg.peer_id=0;
-        n->auto_next=n->auto_now+1000000ull;
+        n->auto_next=n->auto_now+1000000ull+jitter(n,LTV_V4_AUTO_JITTER_US);
     }
 }
 void ltv_v4_node_abort(ltv_v4_node_t *n){end_encounter(n,false);}
@@ -86,6 +103,7 @@ static void schedule_hs(ltv_v4_node_t *n,uint64_t now,bool new_step)
     if(new_step){n->attempts=0;n->hs_pending=false;}
     if(n->attempts>=MAX_ATTEMPTS || n->hs_pending) return;
     n->hs_pending=true;n->next_tx=now+GUARD_US;
+    if(n->peers && !new_step)n->next_tx+=jitter(n,150000u);
 }
 static bool init_node(ltv_v4_node_t *n,const ltv_v4_node_cfg_t *cfg,
     ltv_radio_hal_t *radio,ltv_bundle_store_t *store,ltv_v4_peers_t *peers)
@@ -113,10 +131,21 @@ bool ltv_v4_node_init_auto(ltv_v4_node_t *n,const ltv_v4_node_cfg_t *cfg,
     ltv_radio_hal_t *radio,ltv_bundle_store_t *store,ltv_v4_peers_t *peers,
     const uint16_t *ids,size_t count,uint64_t now)
 {
-    if(!cfg || !peers || now>UINT64_MAX-MAX_SESSION_US-1000000ull ||
+    if(!cfg || !peers || !cfg->entropy || now>UINT64_MAX-MAX_SESSION_US-2000000ull ||
        !ltv_v4_peers_init(peers,cfg->node_id,ids,count,now))return false;
+    uint64_t max_toa=ltv_lora_time_on_air_us(&cfg->fixed_mod,255u);
+    uint8_t seed[16]={0};
+    if(!max_toa || max_toa>LTV_V4_AUTO_AIRTIME_CAP_US ||
+       !cfg->entropy(cfg->security_ctx,seed,sizeof(seed)) || !nz(seed,sizeof(seed))){
+        wipe(seed,sizeof(seed));memset(peers,0,sizeof(*peers));return false;
+    }
+    uint32_t rng=2166136261u ^ cfg->node_id;
+    for(size_t i=0;i<sizeof(seed);i++)rng=(rng^seed[i])*16777619u;
+    wipe(seed,sizeof(seed));if(!rng)rng=1u;
     if(!init_node(n,cfg,radio,store,peers)){memset(peers,0,sizeof(*peers));return false;}
-    n->auto_now=now;n->auto_next=now;return true;
+    n->timing_rng=rng;n->auto_now=now;n->auto_next=now+jitter(n,LTV_V4_AUTO_JITTER_US);
+    n->airtime_credit_us=LTV_V4_AUTO_AIRTIME_CAP_US;n->airtime_refill_at=now;
+    return true;
 }
 bool ltv_v4_node_start(ltv_v4_node_t *n,uint64_t now)
 {
@@ -139,12 +168,21 @@ static int cad(ltv_v4_node_t *n,uint64_t now)
     if(n->radio->cad_check(n->radio,&busy)!=LTV_RADIO_OK){n->radio_errors++;return -1;}
     if(!busy) return 1;
     n->cad_busy++;n->next_tx=now+CAD_BACKOFF_US;
+    if(n->peers)n->next_tx+=jitter(n,150000u);
     return receive(n)?0:-1;
 }
 static bool send(ltv_v4_node_t *n,const uint8_t *p,size_t w,uint64_t now)
 {
     if(!w || w>255u) return false;
     uint64_t t=toa(n,w);
+    if(n->peers){
+        if(!t || t>n->airtime_credit_us){n->airtime_denied++;return false;}
+        /* Charge BEFORE calling HAL, even if TX fails/has ambiguous outcome.
+         * Budget uses modeled LoRa airtime, not measured RF occupancy. */
+        n->airtime_credit_us-=t;
+        n->airtime_charged_us=UINT64_MAX-n->airtime_charged_us<t?
+            UINT64_MAX:n->airtime_charged_us+t;
+    }
     if(n->radio->transmit(n->radio,p,(uint8_t)w,(uint32_t)(t/1000u+500u))!=LTV_RADIO_OK){
         n->radio_errors++;return false;
     }
@@ -178,7 +216,8 @@ static void handshake_rx(ltv_v4_node_t *n,const uint8_t *p,size_t len,uint8_t t,
         if(!hint(n,p,len,t,&f))return;
         if(n->peers){
             const ltv_v4_peer_t *e=ltv_v4_peers_get(n->peers,f.src_id);
-            if(!e || n->peers->active_peer || now<e->next_due_us || f.src_id>=n->cfg.node_id)return;
+            if(!e || n->peers->active_peer || now<e->next_due_us || f.src_id>=n->cfg.node_id ||
+               n->airtime_credit_us<toa(n,255u))return;
             memset(k,0,sizeof(k));
             if(!n->cfg.key(n->cfg.security_ctx,f.src_id,k) || !nz(k,32) ||
                !ltv_v4_hs_verify_offer(k,p,len,&f)){
@@ -252,8 +291,8 @@ void ltv_v4_node_tick(ltv_v4_node_t *n,uint64_t now)
 {
     if(!n || !n->radio || n->state==LTV_V4_NODE_FAULT) return;
     if(n->peers){
-        if(now<n->auto_now || now>UINT64_MAX-MAX_SESSION_US-1000000ull)return;
-        n->auto_now=now;
+        if(now<n->auto_now || now>UINT64_MAX-MAX_SESSION_US-2000000ull)return;
+        n->auto_now=now;refill_airtime(n,now);
     }
     if(n->state!=LTV_V4_NODE_IDLE && now>=n->session_deadline){expire(n);return;}
     if((n->state==LTV_V4_NODE_WAIT_SACK || n->state==LTV_V4_NODE_TX ||
@@ -289,6 +328,7 @@ void ltv_v4_node_tick(ltv_v4_node_t *n,uint64_t now)
         return;
     }
     if(n->state==LTV_V4_NODE_IDLE && n->peers && now>=n->auto_next){
+        if(n->airtime_credit_us<toa(n,255u))return;
         uint16_t peer=ltv_v4_peers_pick(n->peers,now);
         if(peer){n->cfg.peer_id=peer;if(!ltv_v4_node_start(n,now))ltv_v4_node_abort(n);}
         return;

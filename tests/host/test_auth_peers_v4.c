@@ -36,6 +36,10 @@ void test_auth_peers_v4(void)
     assert(!ltv_v4_peers_get(&p,1)->authenticated);
     assert(ltv_v4_peers_finish(&p,1,LTV_V4_PEER_AUTHENTICATED,100));
     assert(!ltv_v4_peers_accept(&p,1,101));
+    assert(ltv_v4_peers_get(&p,1)->next_due_us==5000100ull);
+    assert(ltv_v4_peers_accept(&p,1,5000100ull));
+    assert(ltv_v4_peers_finish(&p,1,LTV_V4_PEER_FAILED,5000100ull));
+    assert(ltv_v4_peers_get(&p,1)->next_due_us==10000100ull);
     assert(ltv_v4_peers_pick(&p,30000100ull)==5);
     assert(ltv_v4_peers_finish(&p,5,LTV_V4_PEER_FAILED,30000100ull));
     assert(ltv_v4_peers_get(&p,5)->last_auth_us==100);

@@ -40,6 +40,9 @@ static void setup(void)
         assert(!node[i].cfg.peer_id && !ltv_v4_node_start(&node[i],air.clock_us));
     }
     assert(!air.total_transmissions);
+    assert(node[0].auto_next!=node[1].auto_next);
+    for(unsigned i=0;i<2;i++)assert(node[i].auto_next<=LTV_V4_AUTO_JITTER_US &&
+        node[i].airtime_credit_us==LTV_V4_AUTO_AIRTIME_CAP_US);
 }
 static void step(void)
 {
@@ -67,9 +70,9 @@ void test_auth_auto_v4(void)
 {
     setup();
     inject_offer(99,7);
-    assert(!cred[1].lookups && !cred[1].seq && !peers[1].active_peer && !node[1].cfg.peer_id);
+    assert(!cred[1].lookups && cred[1].seq==1 && !peers[1].active_peer && !node[1].cfg.peer_id);
     inject_offer(1,9);
-    assert(cred[1].lookups==1 && !cred[1].seq && node[1].security_errors==1 &&
+    assert(cred[1].lookups==1 && cred[1].seq==1 && node[1].security_errors==1 &&
         !peers[1].active_peer && !node[1].cfg.peer_id && !air.total_transmissions);
     uint8_t data[240];memset(data,0xab,sizeof(data));
     assert(ltv_store_enqueue_bundle(&store[0],LTV_PRIO_TELEMETRY_RECENT,1,data,sizeof(data),NULL));
@@ -88,7 +91,30 @@ void test_auth_auto_v4(void)
     for(unsigned i=0;i<2000 && !ltv_v4_peers_get(&peers[0],2)->failures;i++)step();
     assert(ltv_v4_peers_get(&peers[0],2)->failures==1 && !peers[0].active_peer);
     assert(!node[0].sessions && !node[1].sessions && !node[0].completed_encounters &&
-        !node[1].completed_encounters && !node[1].physical_tx && !cred[1].seq);
+        !node[1].completed_encounters && !node[1].physical_tx && cred[1].seq==1);
     assert(!ltv_v4_peers_get(&peers[1],1)->authenticated);
     puts("[PASS] V4 automatic pair integration: verified inbound routing, directed polling, completion and wrong-key cooldown");
+
+    /* Budget prevents new outgoing reservations until sufficient modeled
+       airtime has accrued; forced credit only in this test fixture. */
+    setup();node[0].airtime_credit_us=0;
+    for(unsigned i=0;i<100;i++)step();
+    assert(!air.total_transmissions && !peers[0].active_peer &&
+        node[0].airtime_credit_us<=10000ull);
+    /* An empty but valid authenticated encounter also completes. */
+    for(unsigned i=0;i<6000 && (!node[0].completed_encounters || !node[1].completed_encounters);i++)step();
+    assert(node[0].completed_encounters==1 && node[1].completed_encounters==1);
+    assert(node[0].airtime_charged_us>0 && node[1].airtime_charged_us>0);
+    assert(!store[0].stats_rx_unique && !store[1].stats_rx_unique);
+    /* Exhaust the credit while an OFFER is queued; no TX on denial, and
+       release the reservation with failure backoff. */
+    setup();
+    for(unsigned i=0;i<200 && !peers[0].active_peer;i++)step();
+    assert(peers[0].active_peer==2 && !node[0].physical_tx);
+    node[0].airtime_credit_us=0;
+    for(unsigned i=0;i<100 && peers[0].active_peer;i++)step();
+    assert(node[0].airtime_denied==1 && !node[0].physical_tx &&
+        !peers[0].active_peer && !node[0].airtime_charged_us &&
+        ltv_v4_peers_get(&peers[0],2)->failures==1);
+    puts("[PASS] V4 automatic timing: startup jitter, airtime refill and denial, empty encounter");
 }

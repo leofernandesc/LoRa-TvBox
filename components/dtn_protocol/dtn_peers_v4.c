@@ -71,5 +71,6 @@ bool ltv_v4_peers_finish(ltv_v4_peers_t *p,uint16_t peer,
         delay*=1ull<<e->failures;
         if(delay>LTV_V4_PEER_MAX_BACKOFF_US)delay=LTV_V4_PEER_MAX_BACKOFF_US;
     }
+    if(peer<p->local_id)delay=LTV_V4_PEER_INBOUND_COOLDOWN_US;
     e->next_due_us=add_sat(now,delay);p->active_peer=0;return true;
 }
