@@ -1,0 +1,44 @@
+name: V2 reliability validation
+on:
+  push:
+    branches: [fix/v2-reliability]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure C host tests
+        run: cmake -S tests/host -B build_host -DCMAKE_BUILD_TYPE=Debug
+      - name: Compile
+        run: cmake --build build_host --parallel 2
+      - name: Execute C suite
+        run: ./build_host/test_lora_dtn_host
+      - name: Configure sanitized C host tests
+        run: >-
+          cmake -S tests/host -B build_sanitized -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Compile sanitized suite
+        run: cmake --build build_sanitized --parallel 2
+      - name: Execute sanitized suite
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./build_sanitized/test_lora_dtn_host
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run Python tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
