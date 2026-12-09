@@ -1,5 +1,11 @@
 #include "lora_hal.h"
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#define SX126X_DIAG(...) ESP_LOGE("sx126x", __VA_ARGS__)
+#else
+#define SX126X_DIAG(...) ((void)0)
+#endif
 
 /* Semtech SX1261/SX1262/SX1268 Opcodes & Registers */
 #define SX126X_CMD_SET_SLEEP              0x84u
@@ -58,11 +64,13 @@ static ltv_radio_status_t sx126x_xfer(ltv_sx126x_ctx_t *ctx, const uint8_t *tx, 
 {
     ltv_radio_status_t st = sx126x_wait_busy(ctx);
     if (st != LTV_RADIO_OK) {
+        SX126X_DIAG("SPI BUSY timeout before opcode=0x%02x st=%d", tx[0], (int)st);
         return st;
     }
     ctx->bus.set_nss(ctx->bus.ctx, 0);
     int rc = ctx->bus.spi_transfer(ctx->bus.ctx, tx, rx, len);
     ctx->bus.set_nss(ctx->bus.ctx, 1);
+    if (rc != 0) SX126X_DIAG("SPI transfer failed opcode=0x%02x rc=%d", tx[0], rc);
     return (rc == 0) ? LTV_RADIO_OK : LTV_RADIO_ERR_BUS;
 }
 
@@ -306,58 +314,82 @@ static ltv_radio_status_t sx126x_configure_impl(ltv_radio_hal_t *radio, const lt
 static ltv_radio_status_t sx126x_cad_check_impl(ltv_radio_hal_t *radio, bool *channel_busy)
 {
     ltv_sx126x_ctx_t *ctx = (ltv_sx126x_ctx_t *)radio->impl;
-    if (!ctx->initialized || !channel_busy) {
-        return LTV_RADIO_ERR_INVALID_ARG;
-    }
-
-    if (ctx->bus.set_fem_mode) {
-        ctx->bus.set_fem_mode(ctx->bus.ctx, true, false);
-    }
+    if (!ctx->initialized || !channel_busy) return LTV_RADIO_ERR_INVALID_ARG;
+    *channel_busy = false;
+    const bool restore_rx = ctx->in_rx;
+    uint16_t irq = 0u;
+    const char *stage = "standby";
+    uint8_t cmd_stdby[2] = {SX126X_CMD_SET_STANDBY, 0x00u};
+    /* Explicit RX -> STDBY_RC -> CAD transition. Do not assume that
+     * SetCadParams is accepted while continuous reception is active. */
+    ltv_radio_status_t st = sx126x_xfer(ctx, cmd_stdby, NULL, sizeof(cmd_stdby));
+    if (st != LTV_RADIO_OK) goto failed;
+    ctx->in_rx = false;
+    if (ctx->bus.set_fem_mode) ctx->bus.set_fem_mode(ctx->bus.ctx, true, false);
 
     uint16_t irq_mask = (uint16_t)(SX126X_IRQ_CAD_DONE | SX126X_IRQ_CAD_DETECTED);
     uint8_t cmd_irq[9] = {
         SX126X_CMD_SET_DIO_IRQ_PARAMS,
-        (uint8_t)(irq_mask >> 8), (uint8_t)(irq_mask & 0xFFu),
-        (uint8_t)(irq_mask >> 8), (uint8_t)(irq_mask & 0xFFu),
-        0u, 0u, 0u, 0u
+        (uint8_t)(irq_mask >> 8), (uint8_t)irq_mask,
+        (uint8_t)(irq_mask >> 8), (uint8_t)irq_mask, 0u, 0u, 0u, 0u
     };
-    ltv_radio_status_t st = sx126x_xfer(ctx, cmd_irq, NULL, sizeof(cmd_irq));
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
-    (void)sx126x_clear_irq(ctx, 0xFFFFu);
-
-    /* 2 symbols CAD, recommended Semtech peak=22 (SF7), min=10, exit to STDBY (0x00) */
+    stage = "irq_config";
+    st = sx126x_xfer(ctx, cmd_irq, NULL, sizeof(cmd_irq));
+    if (st != LTV_RADIO_OK) goto failed;
+    stage = "irq_clear";
+    st = sx126x_clear_irq(ctx, 0xFFFFu);
+    if (st != LTV_RADIO_OK) goto failed;
     uint8_t peak = (uint8_t)(radio->active_mod.sf + 15u);
-    uint8_t cmd_cadp[8] = {SX126X_CMD_SET_CAD_PARAMS, 0x01u /* 2 sym */, peak, 10u, 0x00u, 0u, 0u, 0u};
+    uint8_t cmd_cadp[8] = {SX126X_CMD_SET_CAD_PARAMS, 0x01u, peak, 10u, 0x00u, 0u, 0u, 0u};
+    stage = "params";
     st = sx126x_xfer(ctx, cmd_cadp, NULL, sizeof(cmd_cadp));
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
-
+    if (st != LTV_RADIO_OK) goto failed;
     uint8_t cmd_cad[1] = {SX126X_CMD_SET_CAD};
+    stage = "start";
     st = sx126x_xfer(ctx, cmd_cad, NULL, sizeof(cmd_cad));
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
-
-    for (uint32_t i = 0; i < 500u; ++i) {
-        uint16_t irq = 0u;
+    if (st != LTV_RADIO_OK) goto failed;
+    stage = "poll";
+    /* 2-symbol CAD; allow at least 50 ms plus four symbol periods.
+     * Slow SF12/BW125 also receives a sufficient bounded poll budget. */
+    uint32_t sym_us = ((1u << radio->active_mod.sf) * 1000u) / radio->active_mod.bw_khz;
+    uint32_t loops = (50000u + 4u * sym_us) / 100u;
+    for (uint32_t k = 0; k < loops; ++k) {
         st = sx126x_get_irq(ctx, &irq);
-        if (st != LTV_RADIO_OK) {
-            return st;
-        }
-        if ((irq & SX126X_IRQ_CAD_DONE) != 0u) {
-            *channel_busy = ((irq & SX126X_IRQ_CAD_DETECTED) != 0u);
-            (void)sx126x_clear_irq(ctx, 0xFFFFu);
-            if (ctx->in_rx) {
-                (void)radio->start_rx_continuous(radio);
+        if (st != LTV_RADIO_OK) goto failed;
+        if (irq & SX126X_IRQ_CAD_DONE) {
+            *channel_busy = (irq & SX126X_IRQ_CAD_DETECTED) != 0u;
+            stage = "done_clear";
+            st = sx126x_clear_irq(ctx, 0xFFFFu);
+            if (st != LTV_RADIO_OK) goto failed;
+            if (restore_rx) {
+                stage = "restore_rx";
+                st = radio->start_rx_continuous(radio);
+                if (st != LTV_RADIO_OK) goto failed;
+            } else if (ctx->bus.set_fem_mode) {
+                ctx->bus.set_fem_mode(ctx->bus.ctx, false, false);
             }
             return LTV_RADIO_OK;
         }
         ctx->bus.delay_us(ctx->bus.ctx, 100u);
     }
-    return LTV_RADIO_ERR_TIMEOUT;
+    st = LTV_RADIO_ERR_TIMEOUT;
+failed:
+    /* Diagnostics before cleanup. GetStatus is best effort, never replaces
+     * the original status. 0xFF means no usable status byte. */
+#ifdef ESP_PLATFORM
+    {
+        uint8_t status_tx[2] = {0xC0u, 0u}, status_rx[2] = {0u, 0xFFu};
+        ltv_radio_status_t ds = sx126x_xfer(ctx, status_tx, status_rx, sizeof(status_tx));
+        SX126X_DIAG("CAD_FAIL stage=%s st=%d irq=0x%04x status=0x%02x status_read=%d was_rx=%u",
+                    stage, (int)st, irq, status_rx[1], (int)ds, restore_rx);
+    }
+#else
+    (void)stage;
+#endif
+    if (ctx->bus.set_fem_mode) ctx->bus.set_fem_mode(ctx->bus.ctx, false, false);
+    (void)sx126x_xfer(ctx, cmd_stdby, NULL, sizeof(cmd_stdby));
+    ctx->in_rx = false;
+    return st;
 }
 
 static ltv_radio_status_t sx126x_transmit_impl(ltv_radio_hal_t *radio, const uint8_t *payload,

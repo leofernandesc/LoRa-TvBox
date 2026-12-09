@@ -121,6 +121,22 @@ static void finish(ltv_dtn_node_t *n, const char *reason)
 static void command(ltv_dtn_node_t *n, const char *cmd)
 {
     if (strcmp(cmd, "STATUS") == 0) { status(n); return; }
+    if (strcmp(cmd, "CADTEST") == 0) {
+        /* Receive-only diagnostic: gate remains closed, no TX call. */
+        if (armed || used || stopped) {
+            ESP_LOGW(TAG, "CADTEST_REJECTED");
+            return;
+        }
+        bool busy = false;
+        ltv_radio_status_t rx = n->radio->start_rx_continuous(n->radio);
+        ltv_radio_status_t cad = rx == LTV_RADIO_OK ?
+            n->radio->cad_check(n->radio, &busy) : rx;
+        ltv_radio_status_t standby = n->radio->standby(n->radio);
+        ESP_LOGI(TAG, "CADTEST %s rx=%d cad=%d busy=%u standby=%d attempts=%u RF_LOCKED=1",
+            (rx == LTV_RADIO_OK && cad == LTV_RADIO_OK && standby == LTV_RADIO_OK && !tx_attempts)
+                ? "PASS" : "FAIL", (int)rx, (int)cad, busy, (int)standby, tx_attempts);
+        return;
+    }
     if (strcmp(cmd, "ABORT") == 0) {
         if (armed) finish(n, "abort");
         return;

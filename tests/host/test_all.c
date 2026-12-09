@@ -30,6 +30,12 @@ typedef struct {
     bool fem_rx_en;
     bool fem_tx_hp;
     bool fail_set_tx;
+    bool in_rx_126x;
+    bool require_standby_for_cad;
+    bool cad_never_done;
+    bool cad_started;
+    bool cad_busy;
+    unsigned cad_from_rx_rejected;
     uint32_t spi_calls;
     unsigned tcxo_commands;
     uint8_t tcxo_code;
@@ -64,6 +70,15 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
         }
     } else if (c->is_sx126x && len >= 1u && tx) {
         if (tx[0] == 0x83u && c->fail_set_tx) return -1;
+        if (tx[0] == 0x80u) { c->in_rx_126x = false; c->cad_started = false; }
+        if (tx[0] == 0x82u) { c->in_rx_126x = true; c->cad_started = false; }
+        if (tx[0] == 0xC5u) {
+            if (c->require_standby_for_cad && c->in_rx_126x) {
+                c->cad_from_rx_rejected++;
+                return -1;
+            }
+            c->cad_started = true;
+        }
         if (tx[0] == 0x97u && len == 5u) {
             c->tcxo_commands++;
             c->tcxo_code = tx[1];
@@ -77,8 +92,8 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
             if (addr == 0x08ACu) rx[4] = c->regs_126x_rx_gain;
         } else if (tx[0] == 0x12u && len >= 4u && rx) {
             /* Return TxDone (bit 0) + CadDone (bit 7) */
-            rx[2] = 0x00u;
-            rx[3] = 0x81u;
+            rx[2] = (c->cad_started && c->cad_busy) ? 0x01u : 0u;
+            rx[3] = (c->cad_started && c->cad_never_done) ? 0x01u : 0x81u;
         }
     }
     return 0;
@@ -158,6 +173,22 @@ static void test_sx1262_and_sx1278_drivers(void)
     assert(hal1262.transmit(&hal1262, dummy255, 255u, 500u) == LTV_RADIO_ERR_BUS);
     assert(!chip1262.fem_tx_hp && !chip1262.fem_rx_en);
     chip1262.fail_set_tx = false;
+
+    /* Reproduce the hardware-only difference: CAD immediately after RX.
+     * This mock refuses SetCad if RX was not explicitly stopped. */
+    chip1262.require_standby_for_cad = true;
+    assert(hal1262.start_rx_continuous(&hal1262) == LTV_RADIO_OK);
+    assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && !busy);
+    assert(chip1262.cad_from_rx_rejected == 0u && chip1262.in_rx_126x && ctx1262.in_rx);
+    chip1262.cad_busy = true;
+    assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && busy);
+    assert(chip1262.in_rx_126x && ctx1262.in_rx);
+    chip1262.cad_busy = false; chip1262.cad_never_done = true;
+    assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_ERR_TIMEOUT);
+    assert(!ctx1262.in_rx && !chip1262.in_rx_126x && !chip1262.fem_tx_hp && !chip1262.fem_rx_en);
+    chip1262.cad_never_done = false;
+    assert(hal1262.start_rx_continuous(&hal1262) == LTV_RADIO_OK);
+    assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && !busy);
 
     /* External SX1262: no implied Heltec TCXO/FEM/pins. */
     ltv_board_config_t ext;

@@ -86,7 +86,9 @@ static bool transmit_with_cad(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t 
         if (st != LTV_RADIO_OK) node->radio_errors++;
         return false;
     }
-    return (node->radio->transmit(node->radio, buf, len, 1500u) == LTV_RADIO_OK);
+    st = node->radio->transmit(node->radio, buf, len, 1500u);
+    if (st != LTV_RADIO_OK) node->radio_errors++;
+    return st == LTV_RADIO_OK;
 }
 
 bool ltv_dtn_node_init(ltv_dtn_node_t *node,
