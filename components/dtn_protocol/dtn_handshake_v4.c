@@ -195,5 +195,10 @@ bool ltv_v4_hs_peer(const ltv_v4_hs_t *h,ltv_handshake_frame_t *out)
     return h->auth.initiator?parse_neg(h->accept,h->accept_len,LTV_PKT_HS_ACCEPT,out):
                             parse_neg(h->offer,h->offer_len,LTV_PKT_HS_OFFER,out);
 }
+bool ltv_v4_hs_negotiated(const ltv_v4_hs_t *h,ltv_handshake_frame_t *out)
+{
+    return h && h->phase==LTV_V4_HS_READY && out &&
+        parse_neg(h->accept,h->accept_len,LTV_PKT_HS_ACCEPT,out);
+}
 ltv_auth_session_t *ltv_v4_hs_session(ltv_v4_hs_t *h)
 { return h && h->phase==LTV_V4_HS_READY && h->auth.phase==LTV_AUTH_ACTIVE?&h->auth:NULL; }

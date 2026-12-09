@@ -45,6 +45,8 @@ size_t ltv_v4_hs_repeat(const ltv_v4_hs_t *h,uint8_t *out,size_t cap);
  * Responder must send ACK before DATA. Integrator must keep retries on
  * discovery modulation until confirmed or timeout; never reset on bad RX. */
 bool ltv_v4_hs_peer(const ltv_v4_hs_t *h,ltv_handshake_frame_t *out);
+/* Exact authenticated ACCEPT parameters, identical for both peers. */
+bool ltv_v4_hs_negotiated(const ltv_v4_hs_t *h,ltv_handshake_frame_t *out);
 ltv_auth_session_t *ltv_v4_hs_session(ltv_v4_hs_t *h);
 
 #ifdef __cplusplus
