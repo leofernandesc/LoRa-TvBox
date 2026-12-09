@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "dtn_wire.c"
         "dtn_auth.c"
+        "dtn_wire_v4.c"
         "dtn_bundle_store.c"
         "dtn_session_fsm.c"
     INCLUDE_DIRS

@@ -9,7 +9,9 @@ find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_executable(test_lora_dtn_host
     test_all.c
+    test_auth_wire_v4.c
     "${REPO_ROOT}/components/dtn_protocol/dtn_auth.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_wire_v4.c"
     "${REPO_ROOT}/components/lora_hal/lora_common.c"
     "${REPO_ROOT}/components/lora_hal/sx126x_driver.c"
     "${REPO_ROOT}/components/lora_hal/sx127x_driver.c"

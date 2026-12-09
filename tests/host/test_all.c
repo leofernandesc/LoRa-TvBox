@@ -1106,10 +1106,13 @@ static void test_auth_sessions(void)
     printf("[PASS] Authenticated session proof vectors, direction separation, tamper/replay, loss, reboot and counter exhaustion\n");
 }
 
+void test_auth_wire_v4(void);
+
 int main(void)
 {
     test_standard_hmac();
     test_auth_sessions();
+    test_auth_wire_v4();
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
     test_board_presets_and_toa();
     test_sx1262_and_sx1278_drivers();
