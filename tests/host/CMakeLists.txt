@@ -15,12 +15,14 @@ add_executable(test_lora_dtn_host
     test_auth_burst_v4.c
     test_auth_radio_v4.c
     test_auth_radio_faults_v4.c
+    test_auth_peers_v4.c
     "${REPO_ROOT}/components/dtn_protocol/dtn_auth.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_wire_v4.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_handshake_v4.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_fragment_v4.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_burst_v4.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_fsm_v4.c"
+    "${REPO_ROOT}/components/dtn_protocol/dtn_peers_v4.c"
     "${REPO_ROOT}/components/lora_hal/lora_common.c"
     "${REPO_ROOT}/components/lora_hal/sx126x_driver.c"
     "${REPO_ROOT}/components/lora_hal/sx127x_driver.c"

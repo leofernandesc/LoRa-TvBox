@@ -7,6 +7,7 @@ idf_component_register(
         "dtn_fragment_v4.c"
         "dtn_burst_v4.c"
         "dtn_fsm_v4.c"
+        "dtn_peers_v4.c"
         "dtn_bundle_store.c"
         "dtn_session_fsm.c"
     INCLUDE_DIRS
