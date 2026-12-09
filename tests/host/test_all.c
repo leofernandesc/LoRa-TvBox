@@ -1107,12 +1107,14 @@ static void test_auth_sessions(void)
 }
 
 void test_auth_wire_v4(void);
+void test_auth_handshake_v4(void);
 
 int main(void)
 {
     test_standard_hmac();
     test_auth_sessions();
     test_auth_wire_v4();
+    test_auth_handshake_v4();
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
     test_board_presets_and_toa();
     test_sx1262_and_sx1278_drivers();
