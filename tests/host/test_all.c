@@ -1111,6 +1111,7 @@ void test_auth_handshake_v4(void);
 void test_auth_fragment_v4(void);
 void test_auth_burst_v4(void);
 void test_auth_radio_v4(void);
+void test_auth_radio_faults_v4(void);
 
 int main(void)
 {
@@ -1135,6 +1136,7 @@ int main(void)
     test_sack_rejection();
     test_wire_strict_lengths();
     test_auth_radio_v4();
+    test_auth_radio_faults_v4();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }

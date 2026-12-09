@@ -14,6 +14,7 @@ add_executable(test_lora_dtn_host
     test_auth_fragment_v4.c
     test_auth_burst_v4.c
     test_auth_radio_v4.c
+    test_auth_radio_faults_v4.c
     "${REPO_ROOT}/components/dtn_protocol/dtn_auth.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_wire_v4.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_handshake_v4.c"
