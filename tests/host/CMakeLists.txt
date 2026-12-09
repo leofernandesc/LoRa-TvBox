@@ -17,6 +17,7 @@ add_executable(test_lora_dtn_host
     "${REPO_ROOT}/components/dtn_protocol/dtn_bundle_store.c"
     "${REPO_ROOT}/components/dtn_protocol/dtn_session_fsm.c"
     "${REPO_ROOT}/components/tvbox_bridge/tvbox_bridge.c"
+    "${REPO_ROOT}/components/tvbox_bridge/tvbox_persistence.c"
 )
 
 target_include_directories(test_lora_dtn_host PRIVATE

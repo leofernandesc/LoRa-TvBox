@@ -418,7 +418,8 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
 
         bool dup = false;
         bool full_bundle = false;
-        if (ltv_store_ingest_burst_frame(node->store, &pkt, (uint32_t)(now_us / 1000000ull),
+        /* V2 DATA has no original UTC field. Never substitute receiver uptime. */
+        if (ltv_store_ingest_burst_frame(node->store, &pkt, 0u,
                                          &dup, &full_bundle)) {
             node->rx_burst_bitmap |= (1u << pkt.slot_idx);
             node->data_packets_rx++;

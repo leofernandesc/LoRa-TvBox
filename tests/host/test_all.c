@@ -19,6 +19,7 @@
 #include "mock_air.h"
 #include "telemetry_codec.h"
 #include "tvbox_bridge.h"
+#include "tvbox_persistence.h"
 
 /* ---- Mock SPI Bus Inspector for Hardware Driver Tests (SX1262 & SX1278) ---- */
 typedef struct {
@@ -448,6 +449,92 @@ static void test_identity_cache_import(void)
     printf("[PASS] Serial record identity and idempotent RAM cache admission\n");
 }
 
+static void test_tvbox_persistence_transaction(void)
+{
+    static ltv_bundle_store_t store;
+    ltv_store_init(&store, 1u);
+    ltv_tvb_persist_t tx;
+    ltv_tvb_persist_init(&tx);
+
+    ltv_data_burst_frame_t f = {0};
+    f.origin_id = 77u; f.bundle_seq = 900u; f.frag_total = 1u;
+    f.priority = LTV_PRIO_TELEMETRY_RECENT; f.payload_len = 3u;
+    f.payload[0] = 0xAAu; f.payload[1] = 0u; f.payload[2] = 0xBBu;
+    assert(ltv_store_ingest_burst_frame(&store, &f, 0u, NULL, NULL));
+    f.bundle_seq = 901u;
+    assert(ltv_store_ingest_burst_frame(&store, &f, 0u, NULL, NULL));
+    f.bundle_seq = 902u;
+    assert(ltv_store_import_cached(&store, &f, 1767225600u));
+
+    uint8_t wire[LTV_TVB_MAX_COBS_FRAME], body[LTV_TVB_MAX_BODY_BYTES];
+    uint8_t reply[LTV_TVB_RECORD_MAX_BYTES + 1u], kind, seq;
+    size_t len, n;
+    ltv_tvb_record_t rec;
+
+    n = ltv_tvb_persist_next(&tx, &store, 0u, wire, sizeof(wire));
+    assert(n && ltv_tvb_unpack_frame(wire, n, &kind, &seq, body, sizeof(body), &len));
+    assert(kind == LTV_TVB_MSG_DURABLE_INGEST);
+    assert(ltv_tvb_decode_record(body, len, &rec));
+    assert(rec.origin_id == 77u && rec.bundle_seq == 900u && rec.created_at_s == 0u);
+    assert(rec.payload_len == 3u && memcmp(rec.payload, f.payload, 3u) == 0);
+    assert(!ltv_tvb_persist_next(&tx, &store, 1u, wire, sizeof(wire)));
+
+    reply[0] = 1u;
+    memcpy(reply + 1u, body, len);
+    assert(!ltv_tvb_persist_receipt(&tx, &store, (uint8_t)(seq+1u), reply, len+1u, 2u));
+    reply[len] ^= 1u;
+    assert(!ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, 3u));
+    reply[len] ^= 1u;
+    reply[0] = 2u;
+    assert(!ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, 4u));
+    assert(!store.items[0].sqlite_backed && tx.waiting);
+    reply[0] = 0u;
+    assert(ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, 5u));
+    assert(!store.items[0].sqlite_backed && !tx.waiting && tx.rejected == 1u);
+    assert(!ltv_tvb_persist_next(&tx, &store, 6u, wire, sizeof(wire)));
+
+    /* Negative record does not block following record. Simulate lost reply. */
+    uint64_t now = 5u + LTV_TVB_PERSIST_RETRY_US;
+    n = ltv_tvb_persist_next(&tx, &store, now, wire, sizeof(wire));
+    assert(n && ltv_tvb_unpack_frame(wire, n, &kind, &seq, body, sizeof(body), &len));
+    assert(ltv_tvb_decode_record(body, len, &rec) && rec.bundle_seq == 901u);
+    reply[0] = 1u; memcpy(reply+1u, body, len);
+    now += LTV_TVB_PERSIST_TIMEOUT_US;
+    assert(!ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, now));
+    assert(tx.timeouts == 1u && !store.items[1].sqlite_backed);
+    assert(!ltv_tvb_persist_next(&tx, &store, now, wire, sizeof(wire)));
+
+    /* Retry first and second records, skipping already committed 902. */
+    now += LTV_TVB_PERSIST_RETRY_US;
+    for (uint32_t expected = 900u; expected <= 901u; ++expected) {
+        n = ltv_tvb_persist_next(&tx, &store, now, wire, sizeof(wire));
+        assert(n && ltv_tvb_unpack_frame(wire, n, &kind, &seq, body, sizeof(body), &len));
+        assert(ltv_tvb_decode_record(body, len, &rec) && rec.bundle_seq == expected);
+        reply[0] = 1u; memcpy(reply+1u, body, len);
+        assert(ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, ++now));
+        assert(store.items[expected - 900u].sqlite_backed);
+        assert(!ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, now));
+    }
+    assert(!ltv_tvb_persist_next(&tx, &store, now, wire, sizeof(wire)));
+    assert(tx.confirmed == 2u && tx.requests == 4u);
+    assert(ltv_store_count_active(&store, NULL) == 3u && store.stats_gateway_purged == 0u);
+    assert(!store.items[0].delivered_to_gateway && !store.items[1].delivered_to_gateway);
+
+    /* Positive receipt must not mark a modified/replacement live record. */
+    ltv_store_init(&store, 1u);
+    ltv_tvb_persist_init(&tx);
+    f.bundle_seq = 903u;
+    assert(ltv_store_ingest_burst_frame(&store, &f, 0u, NULL, NULL));
+    n = ltv_tvb_persist_next(&tx, &store, 0u, wire, sizeof(wire));
+    assert(n && ltv_tvb_unpack_frame(wire, n, &kind, &seq, body, sizeof(body), &len));
+    reply[0] = 1u; memcpy(reply+1u, body, len);
+    store.items[0].payload[0] ^= 1u;
+    assert(!ltv_tvb_persist_receipt(&tx, &store, seq, reply, len+1u, 1u));
+    assert(!store.items[0].sqlite_backed && tx.confirmed == 0u);
+
+    printf("[PASS] Serial persistence receipt matching, timeout/retry, fairness and no custody\n");
+}
+
 int main(void)
 {
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
@@ -459,6 +546,7 @@ int main(void)
     test_tvbox_cobs_bridge();
     test_store_fail_closed();
     test_identity_cache_import();
+    test_tvbox_persistence_transaction();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }

@@ -5,6 +5,7 @@
 #include "lora_hal.h"
 #include "telemetry_codec.h"
 #include "tvbox_bridge.h"
+#include "tvbox_persistence.h"
 
 #ifdef ESP_PLATFORM
 #include "driver/uart.h"
@@ -39,6 +40,7 @@ static ltv_sx126x_ctx_t g_sx126x;
 static ltv_sx127x_ctx_t g_sx127x;
 static ltv_bundle_store_t g_store;
 static ltv_dtn_node_t g_dtn_node;
+static ltv_tvb_persist_t g_persistence;
 
 static void init_tvbox_uart(void)
 {
@@ -58,14 +60,17 @@ static void init_tvbox_uart(void)
                        UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 }
 
-static void poll_tvbox_serial_bridge(void)
+static void poll_tvbox_serial_bridge(uint64_t now_us)
 {
     static uint8_t frame_buf[LTV_TVB_MAX_COBS_FRAME];
     static size_t frame_pos = 0u;
     static bool discard = false;
     uint8_t byte = 0u;
 
-    while (uart_read_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &byte, 1u, 0) == 1) {
+    /* Bound serial work per tick, even with a continuously busy UART. */
+    for (size_t budget = 0u; budget < 512u &&
+         uart_read_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &byte, 1u, 0) == 1;
+         ++budget) {
         if (discard) {
             if (byte == 0u) discard = false;
             continue;
@@ -90,6 +95,9 @@ static void poll_tvbox_serial_bridge(void)
                         uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
                     }
                     /* Heartbeat proves link liveness, never durable storage. */
+                } else if (msg_type == LTV_TVB_MSG_DURABLE_RECEIPT) {
+                    (void)ltv_tvb_persist_receipt(&g_persistence, &g_store, seq,
+                                                  body, body_len, now_us);
                 } else if (msg_type == LTV_TVB_MSG_CACHE_IMPORT) {
                     ltv_tvb_record_t rec;
                     if (ltv_tvb_decode_record(body, body_len, &rec)) {
@@ -121,6 +129,19 @@ static void poll_tvbox_serial_bridge(void)
             }
             frame_pos = 0u;
         }
+    }
+}
+
+static void pump_tvbox_persistence(uint64_t now_us)
+{
+    uint8_t wire[LTV_TVB_MAX_COBS_FRAME];
+    size_t n = ltv_tvb_persist_next(&g_persistence, &g_store, now_us,
+                                    wire, sizeof(wire));
+    if (n) {
+        int written = uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT,
+                                       (const char *)wire, n);
+        if (written != (int)n)
+            ESP_LOGW(TAG, "Serial persistence write incomplete; retry by timeout");
     }
 }
 
@@ -190,6 +211,7 @@ void app_main(void)
     memcpy(cfg.network_psk, "LORA-DTN-UEA-V2!", 16u);
 
     ltv_store_init(&g_store, cfg.node_id);
+    ltv_tvb_persist_init(&g_persistence);
     init_tvbox_uart();
 
     if (!ltv_dtn_node_init(&g_dtn_node, &cfg, &g_radio, &g_store)) {
@@ -206,10 +228,11 @@ void app_main(void)
 
     for (;;) {
         uint64_t now_us = (uint64_t)esp_timer_get_time();
-        poll_tvbox_serial_bridge();
+        poll_tvbox_serial_bridge(now_us);
 #if defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
         ltv_dtn_node_tick(&g_dtn_node, now_us);
 #endif
+        pump_tvbox_persistence((uint64_t)esp_timer_get_time());
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
