@@ -40,6 +40,13 @@ static void setup(void)
         assert(!node[i].cfg.peer_id && !ltv_v4_node_start(&node[i],air.clock_us));
     }
     assert(!air.total_transmissions);
+    /* Independent reference values for this exact fixture:
+     * seed = [node_id, 1, fourteen zero bytes], append BE16(node_id),
+     * FNV-1a 32-bit then one xorshift32 step. Not a claim that random
+     * jitter can never collide for arbitrary entropy. */
+    assert(node[0].timing_rng==0x83f9ac57u && node[1].timing_rng==0x9910c3feu);
+    assert(node[0].auto_next==air.clock_us+175665ull);
+    assert(node[1].auto_next==air.clock_us+10230ull);
     assert(node[0].auto_next!=node[1].auto_next);
     for(unsigned i=0;i<2;i++)assert(node[i].auto_next<=LTV_V4_AUTO_JITTER_US &&
         node[i].airtime_credit_us==LTV_V4_AUTO_AIRTIME_CAP_US);

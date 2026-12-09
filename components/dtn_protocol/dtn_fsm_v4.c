@@ -139,8 +139,13 @@ bool ltv_v4_node_init_auto(ltv_v4_node_t *n,const ltv_v4_node_cfg_t *cfg,
        !cfg->entropy(cfg->security_ctx,seed,sizeof(seed)) || !nz(seed,sizeof(seed))){
         wipe(seed,sizeof(seed));memset(peers,0,sizeof(*peers));return false;
     }
-    uint32_t rng=2166136261u ^ cfg->node_id;
+    /* Hash entropy first, then append both ID bytes as separate steps.
+     * XORing the ID into the initial state before a correlated first
+     * entropy byte can cancel the distinguishing bits entirely. */
+    uint32_t rng=2166136261u;
     for(size_t i=0;i<sizeof(seed);i++)rng=(rng^seed[i])*16777619u;
+    rng=(rng^(uint8_t)(cfg->node_id>>8))*16777619u;
+    rng=(rng^(uint8_t)cfg->node_id)*16777619u;
     wipe(seed,sizeof(seed));if(!rng)rng=1u;
     if(!init_node(n,cfg,radio,store,peers)){memset(peers,0,sizeof(*peers));return false;}
     n->timing_rng=rng;n->auto_now=now;n->auto_next=now+jitter(n,LTV_V4_AUTO_JITTER_US);
