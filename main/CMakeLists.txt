@@ -1,8 +1,8 @@
 set(ltv_main_srcs "app_main.c")
 set(ltv_main_private "")
 if(IDF_TARGET STREQUAL "esp32s3")
-    list(APPEND ltv_main_srcs "manual_rf_bench.c")
-    list(APPEND ltv_main_private esp_driver_usb_serial_jtag)
+    list(APPEND ltv_main_srcs "manual_rf_bench.c" "bench_security_v4.c")
+    list(APPEND ltv_main_private esp_driver_usb_serial_jtag bootloader_support esp_hw_support)
 endif()
 idf_component_register(
     SRCS ${ltv_main_srcs}
