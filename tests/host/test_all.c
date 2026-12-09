@@ -604,6 +604,261 @@ static void test_session_turns_and_cad(void)
     printf("[PASS] Empty initiator, negotiated window, multiple bursts, CAD backoff and retained data\n");
 }
 
+/* Controlled link fault injection: the sender still sees TxDone and the
+ * airtime is modeled normally. Only the selected frame's delivery is lost. */
+static ltv_radio_status_t (*fault_tx_original)(ltv_radio_hal_t *, const uint8_t *, uint8_t, uint32_t);
+static uint8_t fault_type;
+static int fault_slot;
+static unsigned fault_remaining, fault_dropped;
+
+static ltv_radio_status_t drop_selected_tx(ltv_radio_hal_t *radio, const uint8_t *wire,
+                                           uint8_t len, uint32_t timeout)
+{
+    uint8_t type = ltv_wire_peek_type(wire, len);
+    bool match = fault_remaining && type == fault_type;
+    if (match && type == LTV_PKT_DATA_BURST && fault_slot >= 0) {
+        ltv_data_burst_frame_t pkt;
+        match = ltv_decode_data_burst(wire, len, &pkt) && pkt.slot_idx == (uint8_t)fault_slot;
+    }
+    if (!match) return fault_tx_original(radio, wire, len, timeout);
+    ltv_mock_radio_node_t *m = (ltv_mock_radio_node_t *)radio->impl;
+    uint32_t dst = 1u - m->node_index;
+    uint16_t old = m->medium->loss_permille[m->node_index][dst];
+    m->medium->loss_permille[m->node_index][dst] = 1000u;
+    ltv_radio_status_t st = fault_tx_original(radio, wire, len, timeout);
+    m->medium->loss_permille[m->node_index][dst] = old;
+    fault_remaining--;
+    fault_dropped++;
+    return st;
+}
+
+typedef struct {
+    ltv_mock_air_medium_t air;
+    ltv_mock_radio_node_t ma, mb;
+    ltv_radio_hal_t ra, rb;
+    ltv_bundle_store_t a, b;
+    ltv_dtn_node_t na, nb;
+    ltv_dtn_node_cfg_t cfg;
+} fault_fixture_t;
+
+static void fault_fixture_init(fault_fixture_t *f)
+{
+    ltv_mock_air_init(&f->air, 123456u);
+    ltv_board_config_t board;
+    ltv_lora_make_board_config(LTV_BOARD_PRESET_HELTEC_V4, &board);
+    assert(ltv_mock_radio_bind(&f->ra, &f->ma, &f->air, &board) == LTV_RADIO_OK);
+    assert(ltv_mock_radio_bind(&f->rb, &f->mb, &f->air, &board) == LTV_RADIO_OK);
+    ltv_store_init(&f->a, 1u); ltv_store_init(&f->b, 2u);
+    memset(&f->cfg, 0, sizeof(f->cfg));
+    ltv_lora_make_band_plan(board.band, true, &f->cfg.band_plan);
+    f->cfg.max_burst_packets = 3u;
+    f->cfg.beacon_interval_ms = 60000u;
+    f->cfg.node_id = 1u;
+    assert(ltv_dtn_node_init(&f->na, &f->cfg, &f->ra, &f->a));
+    f->cfg.node_id = 2u;
+    assert(ltv_dtn_node_init(&f->nb, &f->cfg, &f->rb, &f->b));
+    for (uint8_t k = 0; k < 3u; ++k) {
+        uint8_t data[] = {0xA0u, k, (uint8_t)(0xF0u+k)};
+        assert(ltv_store_enqueue_bundle(&f->a, 1u, 100u+k, data, sizeof(data), NULL));
+    }
+    fault_remaining = 0u; fault_dropped = 0u;
+}
+
+static void fault_tick(fault_fixture_t *f)
+{
+    ltv_dtn_node_tick(&f->na, f->air.clock_us);
+    ltv_dtn_node_tick(&f->nb, f->air.clock_us);
+    ltv_mock_air_advance_us(&f->air, 10000u);
+}
+
+static void fault_start(fault_fixture_t *f)
+{
+    assert(ltv_dtn_node_send_beacon(&f->nb, f->air.clock_us));
+    fault_tick(f);
+    assert(f->na.state != LTV_FSM_DISCOVERY_LISTEN);
+}
+
+static void fault_run_until_idle(fault_fixture_t *f)
+{
+    for (unsigned k = 0; k < 1600u; ++k) {
+        fault_tick(f);
+        if (f->na.state == LTV_FSM_DISCOVERY_LISTEN &&
+            f->nb.state == LTV_FSM_DISCOVERY_LISTEN) return;
+    }
+    assert(0 && "session did not terminate within test budget");
+}
+
+static void assert_fault_records(const fault_fixture_t *f)
+{
+    assert(ltv_store_count_active(&f->a, NULL) == 3u);
+    assert(ltv_store_count_active(&f->b, NULL) == 3u);
+    assert(f->a.stats_gateway_purged == 0u && f->b.stats_gateway_purged == 0u);
+    for (uint32_t seq = 1u; seq <= 3u; ++seq) {
+        unsigned matches = 0u;
+        for (size_t k = 0; k < LTV_STORE_MAX_ITEMS; ++k) {
+            const ltv_store_item_t *it = &f->b.items[k];
+            if (!it->valid || it->origin_id != 1u || it->bundle_seq != seq) continue;
+            assert(it->frag_idx == 0u && it->frag_total == 1u && it->payload_len == 3u);
+            assert(it->payload[0] == 0xA0u && it->payload[1] == seq-1u &&
+                it->payload[2] == 0xF0u+seq-1u);
+            matches++;
+        }
+        assert(matches == 1u);
+    }
+}
+
+static void test_deterministic_packet_losses(void)
+{
+    static fault_fixture_t f;
+    /* Loss of a middle or final DATA: exactly one selective retransmission.
+     * Final-frame loss exercises the inter-packet timeout partial SACK. */
+    for (int slot = 1; slot <= 2; ++slot) {
+        fault_fixture_init(&f);
+        fault_tx_original = f.ra.transmit; f.ra.transmit = drop_selected_tx;
+        fault_type = LTV_PKT_DATA_BURST; fault_slot = slot; fault_remaining = 1u;
+        fault_start(&f);
+        fault_run_until_idle(&f);
+        assert(fault_dropped == 1u && f.na.data_packets_tx == 4u);
+        assert(f.b.stats_rx_unique == 3u && f.b.stats_rx_duplicates == 0u);
+        assert_fault_records(&f);
+    }
+
+    /* Entire burst lost: neither side may fabricate a receipt. A new
+     * encounter can transfer all records without renumbering them. */
+    fault_fixture_init(&f);
+    fault_tx_original = f.ra.transmit; f.ra.transmit = drop_selected_tx;
+    fault_type = LTV_PKT_DATA_BURST; fault_slot = -1; fault_remaining = 3u;
+    fault_start(&f);
+    fault_run_until_idle(&f);
+    assert(fault_dropped == 3u && f.na.session_timeouts > 0u && f.nb.session_timeouts > 0u);
+    assert(f.na.sacks_rx == 0u && ltv_store_count_active(&f.b, NULL) == 0u);
+    assert(ltv_store_count_active(&f.a, NULL) == 3u);
+    fault_start(&f);
+    fault_run_until_idle(&f);
+    assert_fault_records(&f);
+
+    /* Lost SACK, then receiver reset before persistent commit: sender keeps
+     * originals and can deliver again on the next contact. */
+    fault_fixture_init(&f);
+    fault_tx_original = f.rb.transmit; f.rb.transmit = drop_selected_tx;
+    fault_type = LTV_PKT_SACK; fault_slot = -1; fault_remaining = 1u;
+    fault_start(&f);
+    fault_run_until_idle(&f);
+    assert(fault_dropped == 1u && f.na.sacks_rx == 0u && f.na.session_timeouts > 0u);
+    assert_fault_records(&f);
+    ltv_store_init(&f.b, 2u);
+    assert(ltv_dtn_node_init(&f.nb, &f.cfg, &f.rb, &f.b));
+    fault_start(&f);
+    fault_run_until_idle(&f);
+    assert_fault_records(&f);
+    printf("[PASS] Deterministic middle/final DATA loss, total burst loss, lost SACK and receiver reset\n");
+}
+
+static void inject_sack(fault_fixture_t *f, uint16_t peer, uint8_t flags,
+                        uint32_t bitmap, bool bad_tag, bool late)
+{
+    ltv_sack_frame_t s = {0};
+    s.session_id = f->na.session_id;
+    s.responder_id = peer;
+    s.burst_id = f->na.current_burst_id;
+    s.sack_flags = flags;
+    s.rx_bitmap = bitmap;
+    s.recommended_sf = f->na.session_mod.sf;
+    s.recommended_bw_khz = f->na.session_mod.bw_khz;
+    s.auth_mac_tag = ltv_compute_sack_mac(f->na.cfg.network_psk, s.session_id,
+        s.responder_id, s.burst_id, s.sack_flags, s.rx_bitmap);
+    if (bad_tag) s.auth_mac_tag ^= 1u;
+    uint8_t buf[32];
+    size_t n = ltv_encode_sack(&s, buf, sizeof(buf));
+    assert(n == 21u);
+    /* Directly enqueue a test frame as if received by A on the data channel.
+     * Isolates protocol validation from propagation and CAD behavior. */
+    assert(f->ma.rx_count < LTV_MOCK_AIR_QUEUE_DEPTH);
+    size_t tail = (f->ma.rx_head + f->ma.rx_count) % LTV_MOCK_AIR_QUEUE_DEPTH;
+    ltv_mock_air_frame_t *frame = &f->ma.rx_fifo[tail];
+    memset(frame, 0, sizeof(*frame));
+    frame->src_index = 1u; frame->len = (uint8_t)n;
+    memcpy(frame->data, buf, n); f->ma.rx_count++;
+    uint64_t now = late ? f->na.state_deadline_us : f->air.clock_us;
+    ltv_dtn_node_tick(&f->na, now);
+}
+
+static void test_sack_rejection(void)
+{
+    static fault_fixture_t f;
+    fault_fixture_init(&f);
+    fault_tx_original = f.rb.transmit; f.rb.transmit = drop_selected_tx;
+    fault_type = LTV_PKT_SACK; fault_slot = -1; fault_remaining = 1u;
+    fault_start(&f);
+    for (unsigned k = 0; k < 600u && !fault_dropped; ++k) fault_tick(&f);
+    assert(fault_dropped == 1u && f.na.state == LTV_FSM_WAIT_SACK);
+    uint8_t flags = LTV_SACK_FLAG_VOLATILE_OK | LTV_SACK_FLAG_CONTINUE;
+    inject_sack(&f, 3u, flags, 7u, false, false);
+    inject_sack(&f, 2u, flags, 7u, true, false);
+    inject_sack(&f, 2u, flags, 8u, false, false);
+    inject_sack(&f, 2u, flags | LTV_SACK_FLAG_TURN_HANDOFF, 7u, false, false);
+    inject_sack(&f, 2u, flags | LTV_SACK_FLAG_GATEWAY_CUSTODY, 7u, false, false);
+    inject_sack(&f, 2u, flags | 0x80u, 7u, false, false);
+    assert(f.na.sacks_rx == 0u && f.na.state == LTV_FSM_WAIT_SACK);
+    for (size_t k = 0; k < 3u; ++k) assert(f.a.items[k].last_acked_peer == 0u);
+    inject_sack(&f, 2u, flags, 7u, false, true);
+    assert(f.na.state == LTV_FSM_DISCOVERY_LISTEN && f.na.sacks_rx == 0u);
+    assert_fault_records(&f);
+    printf("[PASS] Wrong peer/tag/bitmap, contradictory flags, custody, reserved flags and expired SACK rejected\n");
+}
+
+static void test_wire_strict_lengths(void)
+{
+    uint8_t w[256];
+    ltv_data_burst_frame_t data = {0}, out;
+    data.session_id = 1u; data.burst_id = 1u; data.origin_id = 1u;
+    data.bundle_seq = 1u; data.frag_total = 1u; data.payload_len = 1u;
+    size_t n = ltv_encode_data_burst(&data, w, sizeof(w));
+    assert(n == 16u && ltv_decode_data_burst(w, n, &out));
+    assert(!ltv_decode_data_burst(w, n-1u, &out));
+    w[n] = 0u;
+    assert(!ltv_decode_data_burst(w, n+1u, &out));
+    w[4] = 0u;
+    assert(!ltv_decode_data_burst(w, n, &out));
+    w[4] = 1u; w[13] = 0u;
+    assert(!ltv_decode_data_burst(w, n, &out));
+    data.frag_idx = 1u;
+    assert(!ltv_encode_data_burst(&data, w, sizeof(w)));
+
+    ltv_handshake_frame_t hs = {0}, dh;
+    hs.pkt_type = LTV_PKT_HS_OFFER;
+    hs.src_id = 1u; hs.dst_id = 2u; hs.session_id = 1u;
+    hs.negotiated_sf = 7u; hs.negotiated_bw_khz = 500u; hs.negotiated_cr_denom = 5u;
+    hs.max_burst_packets = 3u;
+    n = ltv_encode_handshake(&hs, w, sizeof(w));
+    assert(n && ltv_decode_handshake(w, n, &dh));
+    w[n] = 0u;
+    assert(!ltv_decode_handshake(w, n+1u, &dh));
+    assert(!ltv_decode_handshake(w, n-1u, &dh));
+    w[11] = 3u;
+    assert(!ltv_decode_handshake(w, n, &dh));
+    w[11] = 2u; w[13] = 0u;
+    assert(!ltv_decode_handshake(w, n, &dh));
+
+    ltv_beacon_frame_t b = {0}, db;
+    b.src_id = 1u;
+    n = ltv_encode_beacon(&b, w, sizeof(w));
+    assert(n == 17u && ltv_decode_beacon(w, n, &db));
+    w[n] = 0u;
+    assert(!ltv_decode_beacon(w, n+1u, &db));
+
+    ltv_sack_frame_t s = {0}, ds;
+    s.session_id = 1u; s.responder_id = 2u; s.burst_id = 1u;
+    s.recommended_bw_khz = 500u; s.recommended_sf = 7u;
+    n = ltv_encode_sack(&s, w, sizeof(w));
+    assert(n == 21u && ltv_decode_sack(w, n, &ds));
+    w[n] = 0u;
+    assert(!ltv_decode_sack(w, n+1u, &ds));
+    w[15] |= 0x10u;
+    assert(!ltv_decode_sack(w, n, &ds));
+    printf("[PASS] Strict frame length, identity and negotiated field validation\n");
+}
+
 int main(void)
 {
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
@@ -617,6 +872,9 @@ int main(void)
     test_identity_cache_import();
     test_tvbox_persistence_transaction();
     test_session_turns_and_cad();
+    test_deterministic_packet_losses();
+    test_sack_rejection();
+    test_wire_strict_lengths();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }

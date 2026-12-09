@@ -158,7 +158,7 @@ size_t ltv_encode_beacon(const ltv_beacon_frame_t *f, uint8_t *out, size_t cap)
 
 bool ltv_decode_beacon(const uint8_t *in, size_t len, ltv_beacon_frame_t *out)
 {
-    if (!out || len < 17u || ltv_wire_peek_type(in, len) != LTV_PKT_BEACON) {
+    if (!out || len != 17u || ltv_wire_peek_type(in, len) != LTV_PKT_BEACON) {
         return false;
     }
     memset(out, 0, sizeof(*out));
@@ -170,7 +170,8 @@ bool ltv_decode_beacon(const uint8_t *in, size_t len, ltv_beacon_frame_t *out)
     out->total_bundles = get_u16_be(&in[9]);
     out->inventory_digest = get_u32_be(&in[11]);
     out->scheduled_peer_id = get_u16_be(&in[15]);
-    return true;
+    return out->src_id != 0u && out->role <= LTV_ROLE_GATEWAY_FIXED &&
+        out->urgent_bundles <= out->total_bundles;
 }
 
 static uint8_t encode_bw_code(uint16_t bw_khz)
@@ -229,7 +230,7 @@ bool ltv_decode_handshake(const uint8_t *in, size_t len, ltv_handshake_frame_t *
         return false;
     }
     size_t expected = 15u + (size_t)wm_cnt * 6u + LTV_DTN_BLOOM_BYTES;
-    if (len < expected) {
+    if (len != expected) {
         return false;
     }
 
@@ -244,6 +245,11 @@ bool ltv_decode_handshake(const uint8_t *in, size_t len, ltv_handshake_frame_t *
     out->negotiated_bw_khz = decode_bw_code(in[11]);
     out->negotiated_cr_denom = in[12];
     out->max_burst_packets = in[13];
+    if (!out->src_id || !out->dst_id || out->src_id == out->dst_id ||
+        !out->session_id || out->negotiated_sf < 7u || out->negotiated_sf > 12u ||
+        out->negotiated_cr_denom < 5u || out->negotiated_cr_denom > 8u ||
+        !out->max_burst_packets || out->max_burst_packets > LTV_DTN_MAX_BURST_SLOTS)
+        return false;
     out->inventory.watermark_count = wm_cnt;
 
     size_t pos = 15u;
@@ -258,8 +264,10 @@ bool ltv_decode_handshake(const uint8_t *in, size_t len, ltv_handshake_frame_t *
 
 size_t ltv_encode_data_burst(const ltv_data_burst_frame_t *f, uint8_t *out, size_t cap)
 {
-    if (!f || f->slot_idx >= LTV_DTN_MAX_BURST_SLOTS ||
-        f->payload_len > LTV_DTN_MAX_DATA_PAYLOAD || f->frag_total == 0u) {
+    if (!f || !f->session_id || !f->burst_id || !f->origin_id || !f->bundle_seq ||
+        f->slot_idx >= LTV_DTN_MAX_BURST_SLOTS || f->priority > LTV_PRIO_LARGE_FRAGMENT ||
+        f->payload_len > LTV_DTN_MAX_DATA_PAYLOAD || !f->frag_total ||
+        f->frag_idx >= f->frag_total) {
         return 0u;
     }
     size_t needed = LTV_DTN_DATA_HDR_BYTES + (size_t)f->payload_len;
@@ -288,7 +296,7 @@ bool ltv_decode_data_burst(const uint8_t *in, size_t len, ltv_data_burst_frame_t
         return false;
     }
     uint8_t plen = in[14];
-    if (plen > LTV_DTN_MAX_DATA_PAYLOAD || len < (LTV_DTN_DATA_HDR_BYTES + (size_t)plen)) {
+    if (plen > LTV_DTN_MAX_DATA_PAYLOAD || len != (LTV_DTN_DATA_HDR_BYTES + (size_t)plen)) {
         return false;
     }
     memset(out, 0, sizeof(*out));
@@ -302,7 +310,8 @@ bool ltv_decode_data_burst(const uint8_t *in, size_t len, ltv_data_burst_frame_t
     out->frag_idx = in[12];
     out->frag_total = in[13];
     out->payload_len = plen;
-    if (out->frag_total == 0u || out->frag_idx >= out->frag_total) {
+    if (!out->session_id || !out->burst_id || !out->origin_id ||
+        !out->bundle_seq || !out->frag_total || out->frag_idx >= out->frag_total) {
         return false;
     }
     if (plen > 0u) {
@@ -351,7 +360,7 @@ size_t ltv_encode_sack(const ltv_sack_frame_t *f, uint8_t *out, size_t cap)
 
 bool ltv_decode_sack(const uint8_t *in, size_t len, ltv_sack_frame_t *out)
 {
-    if (!out || len < 21u || ltv_wire_peek_type(in, len) != LTV_PKT_SACK) {
+    if (!out || len != 21u || ltv_wire_peek_type(in, len) != LTV_PKT_SACK) {
         return false;
     }
     memset(out, 0, sizeof(*out));
@@ -366,5 +375,7 @@ bool ltv_decode_sack(const uint8_t *in, size_t len, ltv_sack_frame_t *out)
     out->recommended_sf = (uint8_t)(in[15] & 0x0Fu);
     out->recommended_tx_dbm = (int8_t)in[16];
     out->auth_mac_tag = get_u32_be(&in[17]);
-    return true;
+    return out->session_id != 0u && out->responder_id != 0u &&
+        out->burst_id != 0u && (in[15] >> 6) <= 2u &&
+        (in[15] & 0x30u) == 0u;
 }

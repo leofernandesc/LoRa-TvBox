@@ -11,3 +11,7 @@ Radio wire version is now 3 (architecture remains V2). Older version-2 frames ar
 - Host tests include empty initiator, unequal windows, multi-burst transfer, forced CAD busy/backoff and retention. Existing multi-hop tests remain. No physical RF validation or ESP-IDF build claimed by this commit.
 
 Next: targeted deterministic loss and malformed-frame tests, actual ESP32-S3 compile and V4 bring-up with RF disabled by default. Revalidate simulator methodology before reporting throughput.
+
+## Phase 3B — deterministic failure regression
+
+Targeted host tests inject loss after TxDone semantics: one middle DATA, final DATA (partial SACK on guard timeout), entire initial burst, and one SACK followed by receiver RAM reset. Each successful recovery checks exact immutable IDs and payloads, no duplicate rows in RAM, no gateway purge, and sender retention. Single DATA loss requires exactly one retransmitted DATA frame. Invalid SACK tests inject wrong peer, wrong tag, out-of-window bitmap, conflicting turn flags, custody and unknown flag bits, and a receipt at the deadline. Exact frame length and mandatory identity/profile fields are checked in decoders. Expired handshake/SACK waits return to discovery before inspecting queued responses. These are deterministic host/mock-radio tests, not RF measurements. The mock's serialized timing and simplified propagation do not prove real timing, collision or capture behavior. No ESP-IDF build or hardware validation is claimed by this commit.

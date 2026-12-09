@@ -561,8 +561,11 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
             LTV_SACK_FLAG_SESSION_COMPLETE | LTV_SACK_FLAG_CONTINUE);
         uint32_t allowed = node->planned_count == 32u ? UINT32_MAX :
             ((1u << node->planned_count) - 1u);
+        const uint8_t allowed_flags = LTV_SACK_FLAG_VOLATILE_OK |
+            LTV_SACK_FLAG_TURN_HANDOFF | LTV_SACK_FLAG_SESSION_COMPLETE |
+            LTV_SACK_FLAG_CONTINUE;
         if (!(sack.sack_flags & LTV_SACK_FLAG_VOLATILE_OK) ||
-            (sack.sack_flags & (LTV_SACK_FLAG_GATEWAY_CUSTODY | LTV_SACK_FLAG_DURABLE_TVBOX)) ||
+            (sack.sack_flags & (uint8_t)~allowed_flags) ||
             (sack.rx_bitmap & ~allowed) ||
             (turn != LTV_SACK_FLAG_TURN_HANDOFF && turn != LTV_SACK_FLAG_SESSION_COMPLETE &&
              turn != LTV_SACK_FLAG_CONTINUE)) return;
@@ -592,6 +595,14 @@ void ltv_dtn_node_tick(ltv_dtn_node_t *node, uint64_t now_us)
 
     if (node->state != LTV_FSM_DISCOVERY_LISTEN &&
         node->session_deadline_us && now_us >= node->session_deadline_us) {
+        node->session_timeouts++;
+        (void)return_to_discovery(node, now_us);
+        return;
+    }
+    /* Once the response deadline expires, an already queued response is
+     * not allowed to resurrect the previous exchange. Reopen discovery. */
+    if ((node->state == LTV_FSM_WAIT_SACK || node->state == LTV_FSM_WAIT_HS_ACCEPT) &&
+        now_us >= node->state_deadline_us) {
         node->session_timeouts++;
         (void)return_to_discovery(node, now_us);
         return;
