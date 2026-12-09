@@ -5,7 +5,30 @@ import csv
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
+
+
+def require_outside_git(parent: Path) -> None:
+    """Check actual repository discovery, not merely an orphan .git marker."""
+    # Ignore overrides that could redirect discovery or hide ancestor repos.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+    env["GIT_DISCOVERY_ACROSS_FILESYSTEM"] = "1"
+    # Probe ancestor markers independently as well, so an invalid nested
+    # marker cannot hide a valid enclosing repository.
+    candidates = [parent, *(p for p in parent.parents if
+                             (p / ".git").exists() or (p / "HEAD").exists())]
+    for candidate in candidates:
+        result = subprocess.run(
+            ["git", "-C", str(candidate), "rev-parse", "--absolute-git-dir"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        if result.returncode == 0:
+            raise ValueError("credential directory must be outside a Git checkout")
+        if (result.returncode != 128 or
+                not result.stderr.startswith("fatal: not a git repository")):
+            raise ValueError("unable to verify Git repository boundary")
 
 
 def create_pair(directory: Path, node_a: int = 1, node_b: int = 2) -> None:
@@ -14,8 +37,7 @@ def create_pair(directory: Path, node_a: int = 1, node_b: int = 2) -> None:
     directory = directory.expanduser().absolute()
     # Refuse repository-local storage even if ignored. Parent must exist.
     parent = directory.parent.resolve(strict=True)
-    if any((p / ".git").exists() for p in (parent, *parent.parents)):
-        raise ValueError("credential directory must be outside a Git checkout")
+    require_outside_git(parent)
     directory = parent / directory.name
     # Atomic exclusive creation; never overwrite a previous credential set.
     directory.mkdir(mode=0o700, exist_ok=False)
@@ -43,8 +65,11 @@ def main() -> int:
     a = p.parse_args()
     try:
         create_pair(a.out, *a.nodes)
-    except (OSError, ValueError):
-        print("Provisioning failed: check new directory, permissions and node IDs. Do not reuse partial output.", file=sys.stderr)
+    except ValueError as exc:
+        print(f"Provisioning failed: {exc}. Do not reuse partial output.", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Provisioning failed: {exc.strerror or type(exc).__name__}. Do not reuse partial output.", file=sys.stderr)
         return 1
     print("Created two private NVS CSV files. No device was flashed.")
     return 0
