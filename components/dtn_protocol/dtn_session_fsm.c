@@ -117,7 +117,7 @@ bool ltv_dtn_node_send_beacon(ltv_dtn_node_t *node, uint64_t now_us)
         .role = (uint8_t)node->cfg.role,
         .capabilities = (uint8_t)(LTV_CAP_BW500_FAST | LTV_CAP_FRAG_SUPPORT |
                                   (node->cfg.adr_enabled ? LTV_CAP_ADR_DYNAMIC : 0u) |
-                                  (node->cfg.tvbox_durable_ready ? LTV_CAP_TVBOX_STORAGE : 0u)),
+                                  0u /* Durable storage capability disabled until per-record commit proof exists. */),
         .tx_power_dbm = node->radio->active_mod.tx_power_dbm,
         .urgent_bundles = (uint16_t)urgent_cnt,
         .total_bundles = (uint16_t)total_cnt,
@@ -223,12 +223,9 @@ static void step_data_burst_tx_one_slot(ltv_dtn_node_t *node, uint64_t now_us)
 static void send_sack_for_rx_burst(ltv_dtn_node_t *node, bool handoff_turn, uint64_t now_us)
 {
     uint8_t flags = LTV_SACK_FLAG_VOLATILE_OK;
-    if (node->cfg.tvbox_durable_ready) {
-        flags |= LTV_SACK_FLAG_DURABLE_TVBOX;
-        if (node->cfg.role == LTV_ROLE_GATEWAY_FIXED) {
-            flags |= LTV_SACK_FLAG_GATEWAY_CUSTODY;
-        }
-    }
+    /* Fail closed: a RAM ingest or heartbeat is not a durable commit.
+     * Until the serial bridge provides a matching commit receipt for every
+     * acknowledged slot, advertise volatile receipt only. */
     if (handoff_turn) {
         flags |= LTV_SACK_FLAG_TURN_HANDOFF;
     } else {
@@ -386,6 +383,7 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         ltv_handshake_frame_t accept;
         if (!ltv_decode_handshake(buf, len, &accept) ||
             accept.dst_id != node->cfg.node_id ||
+            accept.src_id != node->peer_id ||
             accept.session_id != node->session_id) {
             return;
         }
@@ -442,6 +440,7 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         ltv_sack_frame_t sack;
         if (!ltv_decode_sack(buf, len, &sack) ||
             sack.session_id != node->session_id ||
+            sack.responder_id != node->peer_id ||
             sack.burst_id != node->current_burst_id) {
             return;
         }
@@ -453,10 +452,12 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         }
 
         node->sacks_rx++;
-        bool gw_custody = ((sack.sack_flags & LTV_SACK_FLAG_GATEWAY_CUSTODY) != 0u);
+        /* V2's keyed mixing and current handshake cannot authenticate
+         * gateway custody. Do not accept destructive custody from any peer,
+         * including unpatched V2 nodes. A volatile SACK is not delivery. */
         (void)ltv_store_apply_sack(node->store, node->peer_id,
                                    node->planned_indices, node->planned_count,
-                                   sack.rx_bitmap, gw_custody);
+                                   sack.rx_bitmap, false);
 
         /* Adapt SF / BW / TX power based on SACK feedback */
         if (node->cfg.adr_enabled && sack.recommended_sf >= 7u && sack.recommended_sf <= 12u) {

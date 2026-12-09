@@ -39,22 +39,10 @@ static ltv_store_item_t *alloc_slot(ltv_bundle_store_t *store, uint8_t incoming_
             return &store->items[i];
         }
     }
-    /* Evict lowest-priority (highest numeric priority) oldest item if incoming is higher priority */
-    size_t victim = LTV_STORE_MAX_ITEMS;
-    for (size_t i = 0; i < LTV_STORE_MAX_ITEMS; ++i) {
-        if (store->items[i].priority > incoming_prio) {
-            if (victim == LTV_STORE_MAX_ITEMS ||
-                store->items[i].priority > store->items[victim].priority ||
-                (store->items[i].priority == store->items[victim].priority &&
-                 store->items[i].created_at_s < store->items[victim].created_at_s)) {
-                victim = i;
-            }
-        }
-    }
-    if (victim < LTV_STORE_MAX_ITEMS) {
-        memset(&store->items[victim], 0, sizeof(store->items[victim]));
-        return &store->items[victim];
-    }
+    /* Never evict a record without confirmed durable custody. Apply
+     * backpressure instead. A later SQLite-backed cache may evict only
+     * after proving the durable copy exists. */
+    (void)incoming_prio;
     return NULL;
 }
 
@@ -80,6 +68,10 @@ bool ltv_store_enqueue_bundle(ltv_bundle_store_t *store, uint8_t priority,
         return false;
     }
 
+    if (priority > LTV_PRIO_LARGE_FRAGMENT || free_slots < frag_total ||
+        store->next_local_seq == 0u || store->next_local_seq == UINT32_MAX) {
+        return false;
+    }
     uint32_t seq = store->next_local_seq++;
     uint8_t effective_prio = (frag_total > 1u && priority > LTV_PRIO_URGENT) ? LTV_PRIO_LARGE_FRAGMENT : priority;
 
@@ -176,7 +168,10 @@ bool ltv_store_ingest_burst_frame(ltv_bundle_store_t *store,
 {
     if (was_duplicate) *was_duplicate = false;
     if (completed_large_bundle) *completed_large_bundle = false;
-    if (!store || !frame) {
+    if (!store || !frame || frame->origin_id == 0u ||
+        frame->bundle_seq == 0u || frame->priority > LTV_PRIO_LARGE_FRAGMENT ||
+        frame->frag_total == 0u || frame->frag_idx >= frame->frag_total ||
+        frame->payload_len > LTV_DTN_MAX_DATA_PAYLOAD) {
         return false;
     }
 
@@ -187,6 +182,12 @@ bool ltv_store_ingest_burst_frame(ltv_bundle_store_t *store,
             it->origin_id == frame->origin_id &&
             it->bundle_seq == frame->bundle_seq &&
             it->frag_idx == frame->frag_idx) {
+            if (it->frag_total != frame->frag_total ||
+                it->priority != frame->priority ||
+                it->payload_len != frame->payload_len ||
+                memcmp(it->payload, frame->payload, frame->payload_len) != 0) {
+                return false; /* Conflicting identity must never be ACKed. */
+            }
             store->stats_rx_duplicates++;
             if (was_duplicate) *was_duplicate = true;
             return true; /* Idempotent success so SACK still sets bit=1! */

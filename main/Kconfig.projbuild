@@ -93,6 +93,13 @@ menu "LoRa-TvBox DTN Configuration"
         default 7 if LTV_BOARD_ESP32_RA02_433
         range 2 22
 
+    config LTV_EXPERIMENTAL_RF_TX
+        bool "Enable experimental automatic LoRa transmissions"
+        default n
+        help
+            Leave disabled for initial board bring-up. Enabling starts automatic
+            beacons and DTN sessions; use only an approved experimental RF profile.
+
     config LTV_ADR_ENABLE
         bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
         default y

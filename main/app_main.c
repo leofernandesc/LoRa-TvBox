@@ -83,15 +83,15 @@ static void poll_tvbox_serial_bridge(uint32_t now_s)
                     if (rlen > 0u) {
                         uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
                     }
-                    g_dtn_node.cfg.tvbox_durable_ready = true;
+                    /* Heartbeat proves link liveness, never durable storage. */
                 } else if (msg_type == LTV_TVB_MSG_PUSH_TX_ITEM && body_len >= 2u) {
                     /* body[0] = priority, body[1..] = compressed payload or message bytes */
-                    (void)ltv_store_enqueue_bundle(&g_store, body[0], now_s, &body[1], body_len - 1u, NULL);
-                    uint8_t resp[32];
-                    size_t rlen = ltv_tvb_pack_frame(LTV_TVB_MSG_STORAGE_ACK, seq, NULL, 0u, resp, sizeof(resp));
-                    if (rlen > 0u) {
-                        uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
-                    }
+                    /* This legacy request lacks immutable identity and a
+                     * durable transaction contract. Reject it until the
+                     * identity-preserving cache import protocol is defined.
+                     * In particular, never report STORAGE_ACK for a RAM enqueue. */
+                    (void)now_s;
+                    ESP_LOGW(TAG, "Legacy PUSH_TX_ITEM rejected: durable bridge pending");
                 }
             }
             frame_pos = 0u;
@@ -102,9 +102,9 @@ static void poll_tvbox_serial_bridge(uint32_t now_s)
 void app_main(void)
 {
     esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ESP_ERROR_CHECK(nvs_flash_init());
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "NVS init failed (%s); refusing automatic erase", esp_err_to_name(ret));
+        return;
     }
 
     ltv_board_config_t board;
@@ -182,7 +182,9 @@ void app_main(void)
     for (;;) {
         uint64_t now_us = (uint64_t)esp_timer_get_time();
         poll_tvbox_serial_bridge((uint32_t)(now_us / 1000000ull));
+#if defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
         ltv_dtn_node_tick(&g_dtn_node, now_us);
+#endif
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }

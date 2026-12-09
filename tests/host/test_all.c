@@ -345,13 +345,13 @@ static void run_end_to_end_dtn_network_test(ltv_board_preset_t preset, const cha
         ltv_mock_air_advance_us(&air, 50000u);
     }
 
-    /* Gateway now holds all 17 items (preserving Boat 1 origin_id=10!) and Boat 2 purged its queue
-     * ONLY after receiving the authenticated Gateway Custody SACK! */
+    /* Even a mock gateway claiming readiness only has RAM here.
+     * Transfer is useful, but the sender must retain every item. */
     assert(ltv_store_count_active(&s_gw, NULL) == 17u);
-    assert(ltv_store_count_active(&s_boat2, NULL) == 0u);
-    assert(s_boat2.stats_gateway_purged == 17u);
+    assert(ltv_store_count_active(&s_boat2, NULL) == 17u);
+    assert(s_boat2.stats_gateway_purged == 0u);
 
-    printf("[PASS] End-to-End 5-Stage DTN Multi-Hop (%s): Bloom saved=%lu, Reassembled=900B, GW Purged=17\n",
+    printf("[PASS] DTN Multi-Hop (%s): Bloom saved=%lu, Reassembled=900B, GW Purged=0 (volatile only)\n",
            label, (unsigned long)n_boat1.retransmissions_saved_by_bloom);
 }
 
@@ -380,6 +380,43 @@ static void test_tvbox_cobs_bridge(void)
     printf("[PASS] TV Box high-speed COBS + CRC16-CCITT binary framing verified\n");
 }
 
+static void test_store_fail_closed(void)
+{
+    static ltv_bundle_store_t store;
+    ltv_store_init(&store, 1u);
+    uint8_t payload = 0x42u;
+    for (size_t i = 0; i < LTV_STORE_MAX_ITEMS; ++i) {
+        assert(ltv_store_enqueue_bundle(&store, LTV_PRIO_TELEMETRY_BULK,
+                                        (uint32_t)i, &payload, 1u, NULL));
+    }
+    uint32_t before = store.next_local_seq;
+    assert(!ltv_store_enqueue_bundle(&store, LTV_PRIO_URGENT, 1000u,
+                                     &payload, 1u, NULL));
+    assert(ltv_store_count_active(&store, NULL) == LTV_STORE_MAX_ITEMS);
+    assert(store.next_local_seq == before);
+    assert(store.items[0].valid && store.items[0].bundle_seq == 1u);
+
+    ltv_store_init(&store, 1u);
+    ltv_data_burst_frame_t frame = {0};
+    frame.origin_id = 2u;
+    frame.bundle_seq = 7u;
+    frame.frag_total = 1u;
+    frame.priority = LTV_PRIO_TELEMETRY_RECENT;
+    frame.payload_len = 1u;
+    frame.payload[0] = payload;
+    bool duplicate = false;
+    assert(ltv_store_ingest_burst_frame(&store, &frame, 1u, &duplicate, NULL));
+    assert(!duplicate);
+    assert(ltv_store_ingest_burst_frame(&store, &frame, 2u, &duplicate, NULL));
+    assert(duplicate);
+    frame.payload[0] ^= 1u;
+    assert(!ltv_store_ingest_burst_frame(&store, &frame, 3u, &duplicate, NULL));
+    assert(!duplicate);
+    assert(store.items[0].payload[0] == payload);
+    assert(ltv_store_count_active(&store, NULL) == 1u);
+    printf("[PASS] Full queue backpressure and conflicting duplicate rejection\n");
+}
+
 int main(void)
 {
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
@@ -389,6 +426,7 @@ int main(void)
     run_end_to_end_dtn_network_test(LTV_BOARD_PRESET_HELTEC_V4, "Heltec LoRa V4 915-928 MHz BW500 SF7");
     run_end_to_end_dtn_network_test(LTV_BOARD_PRESET_ESP32_RA02_433, "Bench ESP32 + RA-02 433 MHz");
     test_tvbox_cobs_bridge();
+    test_store_fail_closed();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }
