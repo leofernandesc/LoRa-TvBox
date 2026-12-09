@@ -98,7 +98,7 @@ ltv_radio_status_t ltv_esp_init_bus_port(const ltv_board_config_t *board, ltv_bu
     }
     if (board->pins.fem_csd_gpio >= 0) {
         gpio_set_direction((gpio_num_t)board->pins.fem_csd_gpio, GPIO_MODE_OUTPUT);
-        gpio_set_level((gpio_num_t)board->pins.fem_csd_gpio, 1);
+        gpio_set_level((gpio_num_t)board->pins.fem_csd_gpio, 0); /* Disabled until RX/TX setup */
     }
     if (board->pins.fem_cps_gpio >= 0) {
         gpio_set_direction((gpio_num_t)board->pins.fem_cps_gpio, GPIO_MODE_OUTPUT);

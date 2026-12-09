@@ -42,3 +42,35 @@ jobs:
           python-version: '3.12'
       - name: Run Python tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
+
+  esp32s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: ["42", "43"]
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build revision-specific RX-only firmware
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          idf.py -B build_v4 -D SDKCONFIG="${PWD}/sdkconfig.ci" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.heltec_v4_${{ matrix.revision }}_rxonly" set-target esp32s3
+          idf.py -B build_v4 build
+          grep -qx 'CONFIG_LTV_V4_REV_${{ matrix.revision }}=y' sdkconfig.ci
+          grep -qx '# CONFIG_LTV_EXPERIMENTAL_RF_TX is not set' sdkconfig.ci
+          grep -qx '# CONFIG_LTV_ADR_ENABLE is not set' sdkconfig.ci
+          grep -qx 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y' sdkconfig.ci
+      - name: Package build evidence
+        shell: bash
+        run: |
+          mkdir -p v4_artifact
+          cp build_v4/lora_tvbox_dtn.bin build_v4/lora_tvbox_dtn.elf build_v4/flasher_args.json sdkconfig.ci v4_artifact/
+          cp build_v4/bootloader/bootloader.bin build_v4/partition_table/partition-table.bin v4_artifact/
+          (cd v4_artifact && sha256sum *.bin *.elf *.json sdkconfig.ci > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heltec-v4-${{ matrix.revision }}-rxonly
+          path: v4_artifact/

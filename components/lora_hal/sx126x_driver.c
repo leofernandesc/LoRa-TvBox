@@ -182,6 +182,12 @@ static ltv_radio_status_t sx126x_init_impl(ltv_radio_hal_t *radio)
         return st;
     }
 
+    /* Readback proves SPI is not merely returning success for writes. */
+    uint8_t gain_readback = 0u;
+    st = sx126x_read_reg(ctx, SX126X_REG_RX_GAIN, &gain_readback, 1u);
+    if (st != LTV_RADIO_OK) return st;
+    if (gain_readback != rx_boost) return LTV_RADIO_ERR_CHIP_ID;
+
     ctx->initialized = true;
     ctx->in_rx = false;
     return LTV_RADIO_OK;
@@ -250,7 +256,8 @@ static ltv_radio_status_t sx126x_configure_impl(ltv_radio_hal_t *radio, const lt
 
     /* Semtech SX1262 Datasheet Section 15.1: 500 kHz LoRa Modulation Quality Workaround */
     uint8_t tx_mod_val = 0x04u;
-    (void)sx126x_read_reg(ctx, SX126X_REG_TX_MODULATION, &tx_mod_val, 1u);
+    st = sx126x_read_reg(ctx, SX126X_REG_TX_MODULATION, &tx_mod_val, 1u);
+    if (st != LTV_RADIO_OK) return st;
     if (mod->bw_khz == 500u) {
         tx_mod_val = (uint8_t)(tx_mod_val & ~(1u << 2));
     } else {

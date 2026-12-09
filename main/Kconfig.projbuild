@@ -21,6 +21,18 @@ menu "LoRa-TvBox DTN Configuration"
             bool "Custom ESP32/S3 + SX1276/SX1278 Board"
     endchoice
 
+    choice LTV_V4_REVISION
+        prompt "Heltec V4 FEM revision (verify PCB marking before flash)"
+        depends on LTV_BOARD_HELTEC_V4
+        default LTV_V4_REV_UNCONFIRMED
+        config LTV_V4_REV_UNCONFIRMED
+            bool "Unconfirmed — refuse radio initialization"
+        config LTV_V4_REV_42
+            bool "V4.2 — GPIO2 CSD, GPIO46 CPS"
+        config LTV_V4_REV_43
+            bool "V4.3.1 — GPIO2 CSD, GPIO5 CTX, DIO2 CPS"
+    endchoice
+
     choice LTV_NODE_ROLE
         prompt "DTN Node Role"
         default LTV_NODE_ROLE_BOAT
@@ -102,7 +114,7 @@ menu "LoRa-TvBox DTN Configuration"
 
     config LTV_ADR_ENABLE
         bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
-        default y
+        default n
 
     config LTV_MAX_BURST_PACKETS
         int "Maximum Packets per Data Burst Window (up to 32 for 32-bit SACK bitmap)"
@@ -162,12 +174,13 @@ menu "LoRa-TvBox DTN Configuration"
 
         config LTV_PIN_FEM_CSD
             int "Heltec V4 Front-End Module Power/CSD Enable GPIO (-1 if unused)"
-            default 2 if LTV_BOARD_HELTEC_V4
+            default 2 if LTV_V4_REV_42 || LTV_V4_REV_43
             default -1
 
         config LTV_PIN_FEM_CPS
-            int "Heltec V4 Front-End PA Bypass/Gain CPS GPIO (-1 if unused)"
-            default 46 if LTV_BOARD_HELTEC_V4
+            int "Heltec V4 FEM CPS (4.2) / CTX (4.3.1) GPIO (-1 if unused)"
+            default 46 if LTV_V4_REV_42
+            default 5 if LTV_V4_REV_43
             default -1
     endmenu
 

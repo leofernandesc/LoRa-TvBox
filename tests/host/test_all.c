@@ -67,6 +67,7 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
         } else if (tx[0] == 0x1Du && len >= 5u && rx) {
             uint16_t addr = (uint16_t)(((uint16_t)tx[1] << 8) | tx[2]);
             if (addr == 0x0889u) rx[4] = c->regs_126x_tx_mod;
+            if (addr == 0x08ACu) rx[4] = c->regs_126x_rx_gain;
         } else if (tx[0] == 0x12u && len >= 4u && rx) {
             /* Return TxDone (bit 0) + CadDone (bit 7) */
             rx[2] = 0x00u;

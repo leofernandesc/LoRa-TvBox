@@ -42,7 +42,16 @@ static ltv_bundle_store_t g_store;
 static ltv_dtn_node_t g_dtn_node;
 static ltv_tvb_persist_t g_persistence;
 
-static void init_tvbox_uart(void)
+#if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
+static ltv_radio_status_t rf_tx_locked(ltv_radio_hal_t *radio, const uint8_t *payload,
+                                     uint8_t len, uint32_t timeout_ms)
+{
+    (void)radio; (void)payload; (void)len; (void)timeout_ms;
+    return LTV_RADIO_ERR_UNSUPPORTED;
+}
+#endif
+
+static esp_err_t init_tvbox_uart(void)
 {
     const uart_config_t uart_cfg = {
         .baud_rate = CONFIG_LTV_TVBOX_UART_BAUD,
@@ -52,9 +61,11 @@ static void init_tvbox_uart(void)
         .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    (void)uart_driver_install((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, 2048, 2048, 0, NULL, 0);
-    (void)uart_param_config((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &uart_cfg);
-    (void)uart_set_pin((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT,
+    esp_err_t err = uart_driver_install((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, 2048, 2048, 0, NULL, 0);
+    if (err != ESP_OK) return err;
+    err = uart_param_config((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &uart_cfg);
+    if (err != ESP_OK) return err;
+    return uart_set_pin((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT,
                        CONFIG_LTV_TVBOX_UART_TX_GPIO,
                        CONFIG_LTV_TVBOX_UART_RX_GPIO,
                        UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
@@ -147,6 +158,10 @@ static void pump_tvbox_persistence(uint64_t now_us)
 
 void app_main(void)
 {
+#if defined(CONFIG_LTV_BOARD_HELTEC_V4) && defined(CONFIG_LTV_V4_REV_UNCONFIRMED)
+    ESP_LOGE(TAG, "V4 revision unconfirmed; select exact FEM profile before radio initialization");
+    return;
+#endif
     esp_err_t ret = nvs_flash_init();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "NVS init failed (%s); refusing automatic erase", esp_err_to_name(ret));
@@ -178,11 +193,22 @@ void app_main(void)
         return;
     }
 
+    ltv_radio_status_t bind_status;
     if (board.chip == LTV_CHIP_SX1262 || board.chip == LTV_CHIP_SX1268) {
-        (void)ltv_sx126x_bind(&g_radio, &g_sx126x, &board, &bus);
+        bind_status = ltv_sx126x_bind(&g_radio, &g_sx126x, &board, &bus);
     } else {
-        (void)ltv_sx127x_bind(&g_radio, &g_sx127x, &board, &bus);
+        bind_status = ltv_sx127x_bind(&g_radio, &g_sx127x, &board, &bus);
     }
+    if (bind_status != LTV_RADIO_OK) {
+        ESP_LOGE(TAG, "Radio HAL bind failed (%d)", (int)bind_status);
+        return;
+    }
+#if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
+    /* Defense in depth: the FSM is not ticked and no caller can invoke TX
+     * through this HAL in a receive-only bring-up image. */
+    g_radio.transmit = rf_tx_locked;
+    ESP_LOGI(TAG, "RF_TX_LOCKED");
+#endif
 
     ltv_dtn_node_cfg_t cfg;
     memset(&cfg, 0, sizeof(cfg));
@@ -212,7 +238,11 @@ void app_main(void)
 
     ltv_store_init(&g_store, cfg.node_id);
     ltv_tvb_persist_init(&g_persistence);
-    init_tvbox_uart();
+    ret = init_tvbox_uart();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "TV Box UART init failed (%s)", esp_err_to_name(ret));
+        return;
+    }
 
     if (!ltv_dtn_node_init(&g_dtn_node, &cfg, &g_radio, &g_store)) {
         ESP_LOGE(TAG, "Radio initialization failed (preset=%d, freq=%lu Hz)",
@@ -226,6 +256,10 @@ void app_main(void)
              (unsigned)cfg.band_plan.burst_fast_mod.bw_khz,
              (unsigned)cfg.band_plan.burst_fast_mod.sf);
 
+    ESP_LOGI(TAG, "BRINGUP_READY UART%d TX=%d RX=%d baud=%d FEM_CSD=%d FEM_MODE=%d",
+             CONFIG_LTV_TVBOX_UART_PORT, CONFIG_LTV_TVBOX_UART_TX_GPIO,
+             CONFIG_LTV_TVBOX_UART_RX_GPIO, CONFIG_LTV_TVBOX_UART_BAUD,
+             board.pins.fem_csd_gpio, board.pins.fem_cps_gpio);
     for (;;) {
         uint64_t now_us = (uint64_t)esp_timer_get_time();
         poll_tvbox_serial_bridge(now_us);
