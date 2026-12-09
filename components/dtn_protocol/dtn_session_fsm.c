@@ -1,6 +1,12 @@
 #include "dtn_session_fsm.h"
 #include <string.h>
 
+#define SESSION_MAX_ROUNDS 6u
+#define SESSION_MAX_US 60000000ull
+#define TURN_GUARD_US 20000ull
+#define CAD_BACKOFF_US 250000ull
+
+
 static uint32_t fsm_rand(ltv_dtn_node_t *n)
 {
     uint32_t x = n->rng_state ? n->rng_state : (0x9E3779B9u ^ n->cfg.node_id);
@@ -9,16 +15,6 @@ static uint32_t fsm_rand(ltv_dtn_node_t *n)
     x ^= x << 5;
     n->rng_state = x;
     return x;
-}
-
-static uint8_t popcount32(uint32_t v)
-{
-    uint8_t c = 0u;
-    while (v) {
-        v &= (v - 1u);
-        c++;
-    }
-    return c;
 }
 
 void ltv_adr_recommend(const ltv_band_plan_t *plan,
@@ -53,25 +49,41 @@ void ltv_adr_recommend(const ltv_band_plan_t *plan,
     }
 }
 
-static void return_to_discovery(ltv_dtn_node_t *node, uint64_t now_us)
+static bool return_to_discovery(ltv_dtn_node_t *node, uint64_t now_us)
 {
     node->state = LTV_FSM_DISCOVERY_LISTEN;
     node->peer_id = 0u;
     node->session_id = 0u;
     node->burst_rounds_done = 0u;
-    (void)node->radio->configure(node->radio, &node->cfg.band_plan.discovery_mod);
-    (void)node->radio->start_rx_continuous(node->radio);
+    node->current_burst_id = 0u;
+    node->rx_expected_burst_id = 0u;
+    node->rx_burst_bitmap = 0u;
+    node->rx_burst_seen = false;
+    node->cad_pending = false;
+    node->session_deadline_us = 0u;
+    /* Volatile ACK is a session-local hint, not a permanent replica receipt. */
+    for (size_t k = 0; k < LTV_STORE_MAX_ITEMS; ++k)
+        node->store->items[k].last_acked_peer = 0u;
+    bool ok = node->radio->configure(node->radio, &node->cfg.band_plan.discovery_mod) == LTV_RADIO_OK;
+    if (ok) ok = node->radio->start_rx_continuous(node->radio) == LTV_RADIO_OK;
+    if (!ok) {
+        node->radio_errors++;
+        (void)node->radio->standby(node->radio);
+    }
 
     uint32_t base_ms = node->cfg.beacon_interval_ms ? node->cfg.beacon_interval_ms : 6000u;
     uint32_t jitter_ms = fsm_rand(node) % 1000u;
     node->next_beacon_us = now_us + (uint64_t)(base_ms + jitter_ms) * 1000ull;
+    return ok;
 }
 
 static bool transmit_with_cad(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t len)
 {
     bool busy = false;
-    if (node->radio->cad_check(node->radio, &busy) == LTV_RADIO_OK && busy) {
-        node->cad_deferrals++;
+    ltv_radio_status_t st = node->radio->cad_check(node->radio, &busy);
+    if (st != LTV_RADIO_OK || busy) {
+        if (busy) node->cad_deferrals++;
+        if (st != LTV_RADIO_OK) node->radio_errors++;
         return false;
     }
     return (node->radio->transmit(node->radio, buf, len, 1500u) == LTV_RADIO_OK);
@@ -82,7 +94,10 @@ bool ltv_dtn_node_init(ltv_dtn_node_t *node,
                        ltv_radio_hal_t *radio,
                        ltv_bundle_store_t *store)
 {
-    if (!node || !cfg || !radio || !store) {
+    if (!node || !cfg || !radio || !store || !cfg->node_id ||
+        !cfg->band_plan.data_channel_count || !radio->init || !radio->configure ||
+        !radio->start_rx_continuous || !radio->cad_check || !radio->transmit ||
+        !radio->poll_rx || !radio->standby) {
         return false;
     }
     memset(node, 0, sizeof(*node));
@@ -97,13 +112,17 @@ bool ltv_dtn_node_init(ltv_dtn_node_t *node,
     if (radio->init(radio) != LTV_RADIO_OK) {
         return false;
     }
-    return_to_discovery(node, 0u);
-    return true;
+    return return_to_discovery(node, 0u);
 }
 
 bool ltv_dtn_node_send_beacon(ltv_dtn_node_t *node, uint64_t now_us)
 {
     if (!node || node->state != LTV_FSM_DISCOVERY_LISTEN) {
+        return false;
+    }
+    if (node->radio->configure(node->radio, &node->cfg.band_plan.discovery_mod) != LTV_RADIO_OK) {
+        node->radio_errors++;
+        (void)return_to_discovery(node, now_us);
         return false;
     }
     ltv_inventory_summary_t inv;
@@ -138,53 +157,112 @@ bool ltv_dtn_node_send_beacon(ltv_dtn_node_t *node, uint64_t now_us)
     return ok;
 }
 
-static void switch_to_session_channel(ltv_dtn_node_t *node)
+static bool switch_to_session_channel(ltv_dtn_node_t *node)
 {
     node->session_mod.freq_hz = ltv_lora_select_data_freq(&node->cfg.band_plan, node->data_channel_idx);
-    (void)node->radio->configure(node->radio, &node->session_mod);
+    if (!ltv_lora_validate_modulation(&node->radio->board, &node->session_mod) ||
+        node->radio->configure(node->radio, &node->session_mod) != LTV_RADIO_OK) {
+        node->radio_errors++;
+        return false;
+    }
+    return true;
+}
+
+static uint64_t rx_guard_us(const ltv_dtn_node_t *node)
+{
+    /* Include maximum packet airtime and polling/turnaround margin. */
+    return 800000ull + ltv_lora_time_on_air_us(&node->session_mod, 255u);
+}
+
+static uint64_t sack_guard_us(const ltv_dtn_node_t *node)
+{
+    return rx_guard_us(node) + 1200000ull +
+        ltv_lora_time_on_air_us(&node->session_mod, 21u);
+}
+
+static void listen_for_burst(ltv_dtn_node_t *node, uint64_t now_us)
+{
+    if (node->radio->start_rx_continuous(node->radio) != LTV_RADIO_OK) {
+        node->radio_errors++;
+        (void)return_to_discovery(node, now_us);
+        return;
+    }
+    node->rx_burst_bitmap = 0u;
+    node->rx_burst_seen = false;
+    node->state = LTV_FSM_BURST_RX;
+    node->state_deadline_us = now_us + rx_guard_us(node) + 3000000ull;
 }
 
 static void start_data_burst_tx(ltv_dtn_node_t *node, uint64_t now_us)
 {
-    /* Count how many active items we skipped thanks to neighbor Bloom/watermark */
-    size_t total_local = ltv_store_count_active(node->store, NULL);
+    if (node->burst_rounds_done >= SESSION_MAX_ROUNDS) {
+        (void)return_to_discovery(node, now_us);
+        return;
+    }
+    /* Count actual inventory hits, not items excluded by the burst limit. */
+    for (size_t k = 0; k < LTV_STORE_MAX_ITEMS; ++k) {
+        const ltv_store_item_t *it = &node->store->items[k];
+        if (it->valid && !it->delivered_to_gateway && it->origin_id != node->peer_id &&
+            it->last_acked_peer != node->peer_id &&
+            ltv_inventory_probably_has(&node->peer_inventory, it->origin_id,
+                it->bundle_seq, it->frag_idx, it->frag_total))
+            node->retransmissions_saved_by_bloom++;
+    }
     node->planned_count = ltv_store_plan_burst(
         node->store, node->peer_id, &node->peer_inventory,
-        node->cfg.max_burst_packets, node->planned_indices);
-
-    if (total_local > node->planned_count) {
-        node->retransmissions_saved_by_bloom += (uint32_t)(total_local - node->planned_count);
-    }
-
-    if (node->planned_count == 0u) {
-        return_to_discovery(node, now_us);
-        return;
-    }
-
+        node->session_max_burst, node->planned_indices);
+    /* An empty sender still owns the turn and must explicitly pass it. */
     node->current_burst_id++;
     node->tx_slot_cursor = 0u;
-    switch_to_session_channel(node);
+    node->cad_pending = true;
+    node->tx_not_before_us = now_us + TURN_GUARD_US;
+    node->state = LTV_FSM_BURST_TX;
+    node->state_deadline_us = now_us + 3000000ull +
+        (uint64_t)(node->planned_count + 1u) *
+        (ltv_lora_time_on_air_us(&node->session_mod, 255u) + 100000ull);
+}
 
-    /* Respect channel access via CAD at burst start */
-    bool busy = false;
-    if (node->radio->cad_check(node->radio, &busy) == LTV_RADIO_OK && busy) {
-        node->cad_deferrals++;
-        (void)node->radio->start_rx_continuous(node->radio);
-        node->state = LTV_FSM_BURST_TX;
-        node->state_deadline_us = now_us + 250000ull;
+static void wait_for_sack(ltv_dtn_node_t *node, uint64_t now_us, uint32_t last_toa)
+{
+    if (node->radio->start_rx_continuous(node->radio) != LTV_RADIO_OK) {
+        node->radio_errors++;
+        (void)return_to_discovery(node, now_us);
         return;
     }
-
-    node->state = LTV_FSM_BURST_TX;
-    node->state_deadline_us = now_us + 8000000ull;
+    node->state = LTV_FSM_WAIT_SACK;
+    node->state_deadline_us = now_us + last_toa + sack_guard_us(node);
 }
 
 static void step_data_burst_tx_one_slot(ltv_dtn_node_t *node, uint64_t now_us)
 {
-    if (node->tx_slot_cursor >= node->planned_count) {
-        (void)node->radio->start_rx_continuous(node->radio);
-        node->state = LTV_FSM_WAIT_SACK;
-        node->state_deadline_us = now_us + 1500000ull;
+    if (now_us >= node->state_deadline_us) {
+        node->session_timeouts++;
+        (void)return_to_discovery(node, now_us);
+        return;
+    }
+    if (now_us < node->tx_not_before_us) return;
+    if (node->cad_pending) {
+        bool busy = false;
+        ltv_radio_status_t st = node->radio->cad_check(node->radio, &busy);
+        if (st != LTV_RADIO_OK || busy) {
+            if (busy) node->cad_deferrals++;
+            if (st != LTV_RADIO_OK) node->radio_errors++;
+            (void)node->radio->start_rx_continuous(node->radio);
+            node->tx_not_before_us = now_us + CAD_BACKOFF_US;
+            return;
+        }
+        node->cad_pending = false;
+    }
+    if (node->planned_count == 0u) {
+        uint8_t wire[5];
+        size_t n = ltv_encode_empty_turn(node->session_id, node->current_burst_id, wire, sizeof(wire));
+        if (!n || node->radio->transmit(node->radio, wire, (uint8_t)n, 1500u) != LTV_RADIO_OK) {
+            node->radio_errors++;
+            (void)return_to_discovery(node, now_us);
+            return;
+        }
+        node->empty_turns_tx++;
+        wait_for_sack(node, now_us, ltv_lora_time_on_air_us(&node->session_mod, (uint8_t)n));
         return;
     }
 
@@ -208,36 +286,38 @@ static void step_data_burst_tx_one_slot(ltv_dtn_node_t *node, uint64_t now_us)
 
     uint8_t wire[LTV_LORA_MAX_PAYLOAD_BYTES];
     size_t wlen = ltv_encode_data_burst(&pkt, wire, sizeof(wire));
-    if (wlen > 0u && node->radio->transmit(node->radio, wire, (uint8_t)wlen, 1500u) == LTV_RADIO_OK) {
+    uint32_t toa = ltv_lora_time_on_air_us(&node->session_mod, (uint8_t)wlen);
+    uint32_t timeout_ms = toa / 1000u + 300u;
+    if (wlen > 0u && node->radio->transmit(node->radio, wire, (uint8_t)wlen, timeout_ms) == LTV_RADIO_OK) {
         node->data_packets_tx++;
+    } else {
+        node->radio_errors++;
+        /* Keep records; recovery is a new encounter after the peer times out. */
+        (void)return_to_discovery(node, now_us);
+        return;
     }
     node->tx_slot_cursor++;
 
-    if (node->tx_slot_cursor >= node->planned_count) {
-        (void)node->radio->start_rx_continuous(node->radio);
-        node->state = LTV_FSM_WAIT_SACK;
-        node->state_deadline_us = now_us + 1500000ull; /* 1.5 s SACK timeout */
-    }
+    if (node->tx_slot_cursor >= node->planned_count)
+        wait_for_sack(node, now_us, toa);
 }
 
-static void send_sack_for_rx_burst(ltv_dtn_node_t *node, bool handoff_turn, uint64_t now_us)
+static void send_sack_for_rx_burst(ltv_dtn_node_t *node, bool empty_turn, uint64_t now_us)
 {
     uint8_t flags = LTV_SACK_FLAG_VOLATILE_OK;
-    /* Fail closed: a RAM ingest or heartbeat is not a durable commit.
-     * Until the serial bridge provides a matching commit receipt for every
-     * acknowledged slot, advertise volatile receipt only. */
-    if (handoff_turn) {
-        flags |= LTV_SACK_FLAG_TURN_HANDOFF;
-    } else {
+    node->burst_rounds_done++;
+    size_t scratch[LTV_DTN_MAX_BURST_SLOTS];
+    bool have_reply = node->cfg.role != LTV_ROLE_GATEWAY_FIXED &&
+        ltv_store_plan_burst(node->store, node->peer_id, &node->peer_inventory, 1u, scratch) > 0u;
+    if (node->burst_rounds_done >= SESSION_MAX_ROUNDS || (empty_turn && !have_reply))
         flags |= LTV_SACK_FLAG_SESSION_COMPLETE;
-    }
+    else if (have_reply)
+        flags |= LTV_SACK_FLAG_TURN_HANDOFF;
+    else
+        flags |= LTV_SACK_FLAG_CONTINUE;
 
+    /* Recommendations are informational; modulation is immutable in-session. */
     ltv_lora_modulation_t rec_mod = node->session_mod;
-    if (node->cfg.adr_enabled) {
-        ltv_adr_recommend(&node->cfg.band_plan, node->last_rx_rssi_dbm, node->last_rx_snr_db,
-                          0u, node->radio->board.max_tx_power_dbm, &rec_mod);
-    }
-
     ltv_sack_frame_t sack = {
         .session_id = node->session_id,
         .responder_id = node->cfg.node_id,
@@ -256,17 +336,19 @@ static void send_sack_for_rx_burst(ltv_dtn_node_t *node, bool handoff_turn, uint
 
     uint8_t wire[32];
     size_t wlen = ltv_encode_sack(&sack, wire, sizeof(wire));
-    if (wlen > 0u && node->radio->transmit(node->radio, wire, (uint8_t)wlen, 1000u) == LTV_RADIO_OK) {
-        node->sacks_tx++;
+    if (!wlen || node->radio->transmit(node->radio, wire, (uint8_t)wlen, 1000u) != LTV_RADIO_OK) {
+        node->radio_errors++;
+        (void)return_to_discovery(node, now_us);
+        return;
     }
-
-    node->rx_burst_bitmap = 0u;
-    if (handoff_turn && node->cfg.role != LTV_ROLE_GATEWAY_FIXED) {
-        /* Bidirectional Store-Carry-Forward: responder now bursts its own missing records! */
-        start_data_burst_tx(node, now_us);
-    } else {
-        return_to_discovery(node, now_us);
-    }
+    node->sacks_tx++;
+    uint64_t after_tx = now_us + ltv_lora_time_on_air_us(&node->session_mod, (uint8_t)wlen);
+    if (flags & LTV_SACK_FLAG_TURN_HANDOFF)
+        start_data_burst_tx(node, after_tx);
+    else if (flags & LTV_SACK_FLAG_CONTINUE)
+        listen_for_burst(node, after_tx);
+    else
+        (void)return_to_discovery(node, after_tx);
 }
 
 static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t len,
@@ -278,7 +360,8 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
 
     if (ptype == LTV_PKT_BEACON && node->state == LTV_FSM_DISCOVERY_LISTEN) {
         ltv_beacon_frame_t bcn;
-        if (!ltv_decode_beacon(buf, len, &bcn) || bcn.src_id == node->cfg.node_id) {
+        if (!ltv_decode_beacon(buf, len, &bcn) || !bcn.src_id ||
+            bcn.src_id == node->cfg.node_id || bcn.role > LTV_ROLE_GATEWAY_FIXED) {
             return;
         }
         /* Respect Gateway TDMA scheduling if Gateway designated another boat */
@@ -317,6 +400,7 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         node->data_channel_idx = (uint8_t)((node->session_id ^ node->cfg.node_id ^ bcn.src_id) %
                                            node->cfg.band_plan.data_channel_count);
         node->session_mod = target_mod;
+        node->session_deadline_us = now_us + SESSION_MAX_US;
 
         ltv_handshake_frame_t hs = {
             .pkt_type = LTV_PKT_HS_OFFER,
@@ -336,14 +420,20 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         if (wlen > 0u && transmit_with_cad(node, wire, (uint8_t)wlen)) {
             (void)node->radio->start_rx_continuous(node->radio);
             node->state = LTV_FSM_WAIT_HS_ACCEPT;
-            node->state_deadline_us = now_us + 1200000ull;
+            node->state_deadline_us = now_us + 2000000ull +
+                2ull * ltv_lora_time_on_air_us(&node->cfg.band_plan.discovery_mod, 255u);
+        } else {
+            (void)return_to_discovery(node, now_us);
         }
         return;
     }
 
     if (ptype == LTV_PKT_HS_OFFER && node->state == LTV_FSM_DISCOVERY_LISTEN) {
         ltv_handshake_frame_t offer;
-        if (!ltv_decode_handshake(buf, len, &offer) || offer.dst_id != node->cfg.node_id) {
+        if (!ltv_decode_handshake(buf, len, &offer) || offer.dst_id != node->cfg.node_id ||
+            !offer.src_id || offer.src_id == node->cfg.node_id || !offer.session_id ||
+            offer.data_channel_idx >= node->cfg.band_plan.data_channel_count ||
+            !offer.max_burst_packets || offer.max_burst_packets > LTV_DTN_MAX_BURST_SLOTS) {
             return;
         }
 
@@ -358,8 +448,17 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         node->session_mod.sf = offer.negotiated_sf;
         node->session_mod.bw_khz = offer.negotiated_bw_khz;
         node->session_mod.cr_denom = offer.negotiated_cr_denom;
+        node->session_mod.freq_hz = ltv_lora_select_data_freq(&node->cfg.band_plan, node->data_channel_idx);
+        if (!ltv_lora_validate_modulation(&node->radio->board, &node->session_mod)) {
+            (void)return_to_discovery(node, now_us);
+            return;
+        }
+        node->session_max_burst = offer.max_burst_packets < node->cfg.max_burst_packets ?
+            offer.max_burst_packets : node->cfg.max_burst_packets;
+        node->session_deadline_us = now_us + SESSION_MAX_US;
 
         ltv_handshake_frame_t accept = offer;
+        accept.max_burst_packets = node->session_max_burst;
         accept.pkt_type = LTV_PKT_HS_ACCEPT;
         accept.src_id = node->cfg.node_id;
         accept.dst_id = offer.src_id;
@@ -369,12 +468,12 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         size_t wlen = ltv_encode_handshake(&accept, wire, sizeof(wire));
         if (wlen > 0u && node->radio->transmit(node->radio, wire, (uint8_t)wlen, 1000u) == LTV_RADIO_OK) {
             node->handshakes_completed++;
-            switch_to_session_channel(node);
-            (void)node->radio->start_rx_continuous(node->radio);
-            node->rx_burst_bitmap = 0u;
-            node->rx_expected_burst_id = 0u;
-            node->state = LTV_FSM_BURST_RX;
-            node->state_deadline_us = now_us + 4500000ull;
+            if (switch_to_session_channel(node))
+                listen_for_burst(node, now_us + ltv_lora_time_on_air_us(&node->cfg.band_plan.discovery_mod, (uint8_t)wlen));
+            else
+                (void)return_to_discovery(node, now_us);
+        } else {
+            (void)return_to_discovery(node, now_us);
         }
         return;
     }
@@ -384,37 +483,48 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         if (!ltv_decode_handshake(buf, len, &accept) ||
             accept.dst_id != node->cfg.node_id ||
             accept.src_id != node->peer_id ||
-            accept.session_id != node->session_id) {
+            accept.session_id != node->session_id ||
+            accept.data_channel_idx != node->data_channel_idx ||
+            accept.negotiated_sf != node->session_mod.sf ||
+            accept.negotiated_bw_khz != node->session_mod.bw_khz ||
+            accept.negotiated_cr_denom != node->session_mod.cr_denom ||
+            !accept.max_burst_packets || accept.max_burst_packets > node->cfg.max_burst_packets) {
             return;
         }
         node->peer_inventory = accept.inventory;
         node->handshakes_completed++;
 
-        size_t my_pending = ltv_store_plan_burst(node->store, node->peer_id, &node->peer_inventory,
-                                                 node->cfg.max_burst_packets, node->planned_indices);
-        if (my_pending > 0u) {
+        node->session_max_burst = accept.max_burst_packets;
+        if (switch_to_session_channel(node))
             start_data_burst_tx(node, now_us);
-        } else {
-            /* Initiator had nothing new, listen on data channel in case peer has data */
-            switch_to_session_channel(node);
-            (void)node->radio->start_rx_continuous(node->radio);
-            node->state = LTV_FSM_BURST_RX;
-            node->state_deadline_us = now_us + 4500000ull;
-        }
+        else
+            (void)return_to_discovery(node, now_us);
         return;
     }
 
-    if (ptype == LTV_PKT_DATA_BURST &&
-        (node->state == LTV_FSM_BURST_RX || node->state == LTV_FSM_WAIT_SACK)) {
+    if (ptype == LTV_PKT_EMPTY_TURN && node->state == LTV_FSM_BURST_RX) {
+        uint16_t session;
+        uint8_t burst;
+        if (!ltv_decode_empty_turn(buf, len, &session, &burst) ||
+            session != node->session_id || node->rx_burst_seen ||
+            burst != (uint8_t)(node->rx_expected_burst_id + 1u)) return;
+        node->rx_expected_burst_id = burst;
+        node->rx_burst_bitmap = 0u;
+        send_sack_for_rx_burst(node, true, now_us);
+        return;
+    }
+
+    if (ptype == LTV_PKT_DATA_BURST && node->state == LTV_FSM_BURST_RX) {
         ltv_data_burst_frame_t pkt;
-        if (!ltv_decode_data_burst(buf, len, &pkt) || pkt.session_id != node->session_id) {
-            return;
-        }
-        node->state = LTV_FSM_BURST_RX;
-        if (node->rx_expected_burst_id != pkt.burst_id) {
+        if (!ltv_decode_data_burst(buf, len, &pkt) || pkt.session_id != node->session_id ||
+            pkt.slot_idx >= node->session_max_burst) return;
+        if (!node->rx_burst_seen) {
+            if (pkt.burst_id != (uint8_t)(node->rx_expected_burst_id + 1u)) return;
             node->rx_expected_burst_id = pkt.burst_id;
-            node->rx_burst_bitmap = 0u;
-        }
+            node->rx_burst_seen = true;
+        } else if (node->rx_expected_burst_id != pkt.burst_id) return;
+        /* A slot is acknowledged once. Conflicting repeats cannot replace it. */
+        if (node->rx_burst_bitmap & (1u << pkt.slot_idx)) return;
 
         bool dup = false;
         bool full_bundle = false;
@@ -423,17 +533,12 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
                                          &dup, &full_bundle)) {
             node->rx_burst_bitmap |= (1u << pkt.slot_idx);
             node->data_packets_rx++;
+            /* Peer demonstrably had this record when transmitting it. */
+            ltv_inventory_add_item(&node->peer_inventory, pkt.origin_id, pkt.bundle_seq, pkt.frag_idx);
         }
-        node->state_deadline_us = now_us + 800000ull; /* Reset inter-packet burst guard */
-
-        if (pkt.end_of_burst) {
-            bool have_reply_data = (node->burst_rounds_done == 0u) &&
-                                   (ltv_store_plan_burst(node->store, node->peer_id,
-                                                         &node->peer_inventory, 1u,
-                                                         node->planned_indices) > 0u);
-            node->burst_rounds_done++;
-            send_sack_for_rx_burst(node, have_reply_data, now_us);
-        }
+        node->state_deadline_us = now_us + rx_guard_us(node);
+        if (pkt.end_of_burst)
+            send_sack_for_rx_burst(node, false, now_us);
         return;
     }
 
@@ -452,45 +557,30 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
             return; /* Reject unauthenticated / corrupted SACK */
         }
 
+        uint8_t turn = sack.sack_flags & (LTV_SACK_FLAG_TURN_HANDOFF |
+            LTV_SACK_FLAG_SESSION_COMPLETE | LTV_SACK_FLAG_CONTINUE);
+        uint32_t allowed = node->planned_count == 32u ? UINT32_MAX :
+            ((1u << node->planned_count) - 1u);
+        if (!(sack.sack_flags & LTV_SACK_FLAG_VOLATILE_OK) ||
+            (sack.sack_flags & (LTV_SACK_FLAG_GATEWAY_CUSTODY | LTV_SACK_FLAG_DURABLE_TVBOX)) ||
+            (sack.rx_bitmap & ~allowed) ||
+            (turn != LTV_SACK_FLAG_TURN_HANDOFF && turn != LTV_SACK_FLAG_SESSION_COMPLETE &&
+             turn != LTV_SACK_FLAG_CONTINUE)) return;
+
         node->sacks_rx++;
-        /* V2's keyed mixing and current handshake cannot authenticate
-         * gateway custody. Do not accept destructive custody from any peer,
-         * including unpatched V2 nodes. A volatile SACK is not delivery. */
-        (void)ltv_store_apply_sack(node->store, node->peer_id,
-                                   node->planned_indices, node->planned_count,
-                                   sack.rx_bitmap, false);
-
-        /* Adapt SF / BW / TX power based on SACK feedback */
-        if (node->cfg.adr_enabled && sack.recommended_sf >= 7u && sack.recommended_sf <= 12u) {
-            uint8_t rx_ok = popcount32(sack.rx_bitmap);
-            uint8_t loss_pct = (node->planned_count > 0u && rx_ok <= node->planned_count)
-                                   ? (uint8_t)(((node->planned_count - rx_ok) * 100u) / node->planned_count)
-                                   : 0u;
-            ltv_lora_modulation_t new_mod = node->session_mod;
-            ltv_adr_recommend(&node->cfg.band_plan, sack.last_rssi_dbm, sack.last_snr_db,
-                              loss_pct, node->radio->board.max_tx_power_dbm, &new_mod);
-            if (new_mod.sf != node->session_mod.sf || new_mod.bw_khz != node->session_mod.bw_khz) {
-                node->adr_profile_switches++;
-            }
-            node->session_mod = new_mod;
+        /* Exact current-burst ACKs are only session-local suppression hints.
+         * Do not inflate durable replica counts or delete data. */
+        for (size_t k = 0; k < node->planned_count; ++k) {
+            if (sack.rx_bitmap & (1u << k))
+                node->store->items[node->planned_indices[k]].last_acked_peer = node->peer_id;
         }
-
         node->burst_rounds_done++;
-        if ((sack.sack_flags & LTV_SACK_FLAG_TURN_HANDOFF) != 0u) {
-            /* Peer is now bursting its own records back to us! */
-            switch_to_session_channel(node);
-            (void)node->radio->start_rx_continuous(node->radio);
-            node->rx_burst_bitmap = 0u;
-            node->state = LTV_FSM_BURST_RX;
-            node->state_deadline_us = now_us + 4500000ull;
-        } else if (node->burst_rounds_done < 6u &&
-                   ltv_store_plan_burst(node->store, node->peer_id, &node->peer_inventory,
-                                        node->cfg.max_burst_packets, node->planned_indices) > 0u) {
-            /* Continue pouring more bursts (or selectively retransmitting missed bits == 0!) while contact holds */
+        if (turn == LTV_SACK_FLAG_SESSION_COMPLETE || node->burst_rounds_done >= SESSION_MAX_ROUNDS)
+            (void)return_to_discovery(node, now_us);
+        else if (turn == LTV_SACK_FLAG_TURN_HANDOFF)
+            listen_for_burst(node, now_us);
+        else
             start_data_burst_tx(node, now_us);
-        } else {
-            return_to_discovery(node, now_us);
-        }
     }
 }
 
@@ -500,6 +590,12 @@ void ltv_dtn_node_tick(ltv_dtn_node_t *node, uint64_t now_us)
         return;
     }
 
+    if (node->state != LTV_FSM_DISCOVERY_LISTEN &&
+        node->session_deadline_us && now_us >= node->session_deadline_us) {
+        node->session_timeouts++;
+        (void)return_to_discovery(node, now_us);
+        return;
+    }
     /* Drain any received frames from radio FIFO */
     for (int iter = 0; iter < 36; ++iter) {
         uint8_t rx_buf[LTV_LORA_MAX_PAYLOAD_BYTES];
@@ -520,12 +616,14 @@ void ltv_dtn_node_tick(ltv_dtn_node_t *node, uint64_t now_us)
         }
     } else if (node->state == LTV_FSM_BURST_RX && now_us >= node->state_deadline_us) {
         /* If last packet of burst was dropped (so end_of_burst flag missed), still SACK partial bitmap! */
-        if (node->rx_burst_bitmap != 0u) {
+        if (node->rx_burst_seen) {
             send_sack_for_rx_burst(node, false, now_us);
         } else {
-            return_to_discovery(node, now_us);
+            node->session_timeouts++;
+            (void)return_to_discovery(node, now_us);
         }
     } else if (now_us >= node->state_deadline_us) {
-        return_to_discovery(node, now_us);
+        node->session_timeouts++;
+        (void)return_to_discovery(node, now_us);
     }
 }

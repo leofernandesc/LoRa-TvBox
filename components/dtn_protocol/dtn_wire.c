@@ -225,7 +225,7 @@ bool ltv_decode_handshake(const uint8_t *in, size_t len, ltv_handshake_frame_t *
         return false;
     }
     uint8_t wm_cnt = in[14];
-    if (wm_cnt > LTV_DTN_MAX_WATERMARKS) {
+    if (wm_cnt > LTV_DTN_MAX_WATERMARKS || in[11] > 2u) {
         return false;
     }
     size_t expected = 15u + (size_t)wm_cnt * 6u + LTV_DTN_BLOOM_BYTES;
@@ -309,6 +309,24 @@ bool ltv_decode_data_burst(const uint8_t *in, size_t len, ltv_data_burst_frame_t
         memcpy(out->payload, &in[15], plen);
     }
     return true;
+}
+
+size_t ltv_encode_empty_turn(uint16_t session, uint8_t burst, uint8_t *out, size_t cap)
+{
+    if (!session || !burst || !write_common_hdr(out, cap, 5u, LTV_PKT_EMPTY_TURN))
+        return 0u;
+    put_u16_be(&out[2], session);
+    out[4] = burst;
+    return 5u;
+}
+
+bool ltv_decode_empty_turn(const uint8_t *in, size_t len, uint16_t *session, uint8_t *burst)
+{
+    if (!session || !burst || len != 5u ||
+        ltv_wire_peek_type(in, len) != LTV_PKT_EMPTY_TURN) return false;
+    *session = get_u16_be(&in[2]);
+    *burst = in[4];
+    return *session != 0u && *burst != 0u;
 }
 
 size_t ltv_encode_sack(const ltv_sack_frame_t *f, uint8_t *out, size_t cap)

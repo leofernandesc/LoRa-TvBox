@@ -535,6 +535,75 @@ static void test_tvbox_persistence_transaction(void)
     printf("[PASS] Serial persistence receipt matching, timeout/retry, fairness and no custody\n");
 }
 
+static ltv_radio_status_t (*saved_cad)(ltv_radio_hal_t *, bool *);
+static unsigned forced_busy;
+static ltv_radio_status_t test_cad_busy(ltv_radio_hal_t *radio, bool *busy)
+{
+    if (forced_busy) {
+        forced_busy--;
+        *busy = true;
+        return LTV_RADIO_OK;
+    }
+    return saved_cad(radio, busy);
+}
+
+static void test_session_turns_and_cad(void)
+{
+    static ltv_mock_air_medium_t air;
+    static ltv_bundle_store_t a, b;
+    static ltv_mock_radio_node_t ma, mb;
+    ltv_radio_hal_t ra, rb;
+    ltv_dtn_node_t na, nb;
+    ltv_board_config_t board;
+    ltv_lora_make_board_config(LTV_BOARD_PRESET_HELTEC_V4, &board);
+    ltv_mock_air_init(&air, 12345u);
+    assert(ltv_mock_radio_bind(&ra, &ma, &air, &board) == LTV_RADIO_OK);
+    assert(ltv_mock_radio_bind(&rb, &mb, &air, &board) == LTV_RADIO_OK);
+    ltv_store_init(&a, 1u); ltv_store_init(&b, 2u);
+    ltv_dtn_node_cfg_t cfg = {0};
+    ltv_lora_make_band_plan(board.band, true, &cfg.band_plan);
+    cfg.max_burst_packets = 2u;
+    cfg.beacon_interval_ms = 30000u;
+    cfg.node_id = 1u;
+    assert(ltv_dtn_node_init(&na, &cfg, &ra, &a));
+    cfg.node_id = 2u;
+    cfg.max_burst_packets = 4u; /* negotiated down to 2 */
+    assert(ltv_dtn_node_init(&nb, &cfg, &rb, &b));
+    for (uint8_t k = 0; k < 5u; ++k)
+        assert(ltv_store_enqueue_bundle(&b, 1u, 100u+k, &k, 1u, NULL));
+
+    /* Empty initiator A sees B's beacon. B must get a turn. */
+    assert(ltv_dtn_node_send_beacon(&nb, air.clock_us));
+    ltv_dtn_node_tick(&na, air.clock_us);
+    ltv_dtn_node_tick(&nb, air.clock_us);
+    ltv_dtn_node_tick(&na, air.clock_us);
+    assert(na.state == LTV_FSM_BURST_TX && na.planned_count == 0u);
+    assert(na.session_max_burst == 2u && nb.session_max_burst == 2u);
+
+    saved_cad = ra.cad_check; ra.cad_check = test_cad_busy; forced_busy = 1u;
+    ltv_mock_air_advance_us(&air, 30000u);
+    ltv_dtn_node_tick(&na, air.clock_us);
+    assert(na.cad_deferrals == 1u && na.empty_turns_tx == 0u);
+    uint64_t blocked_until = na.tx_not_before_us;
+    ltv_dtn_node_tick(&na, air.clock_us);
+    assert(na.empty_turns_tx == 0u && air.clock_us < blocked_until);
+    ltv_mock_air_advance_us(&air, 250000u);
+    for (unsigned k = 0; k < 600u; ++k) {
+        ltv_dtn_node_tick(&na, air.clock_us);
+        ltv_dtn_node_tick(&nb, air.clock_us);
+        ltv_mock_air_advance_us(&air, 10000u);
+    }
+    assert(na.empty_turns_tx == 1u);
+    assert(nb.data_packets_tx == 5u);
+    assert(a.stats_rx_unique == 5u && ltv_store_count_active(&a, NULL) == 5u);
+    assert(ltv_store_count_active(&b, NULL) == 5u);
+    assert(na.state == LTV_FSM_DISCOVERY_LISTEN && nb.state == LTV_FSM_DISCOVERY_LISTEN);
+    assert(b.stats_gateway_purged == 0u);
+    for (size_t k = 0; k < LTV_STORE_MAX_ITEMS; ++k)
+        assert(b.items[k].last_acked_peer == 0u);
+    printf("[PASS] Empty initiator, negotiated window, multiple bursts, CAD backoff and retained data\n");
+}
+
 int main(void)
 {
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
@@ -547,6 +616,7 @@ int main(void)
     test_store_fail_closed();
     test_identity_cache_import();
     test_tvbox_persistence_transaction();
+    test_session_turns_and_cad();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }

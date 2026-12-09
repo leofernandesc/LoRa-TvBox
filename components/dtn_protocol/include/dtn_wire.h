@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 #define LTV_DTN_MAGIC              0xD7u
-#define LTV_DTN_VERSION            2u
+#define LTV_DTN_VERSION            3u /* explicit turn and continuation semantics */
 #define LTV_DTN_MAX_BURST_SLOTS    32u
 #define LTV_DTN_BLOOM_BYTES        64u  /* 512-bit Bloom filter */
 #define LTV_DTN_MAX_WATERMARKS     12u
@@ -23,7 +23,8 @@ typedef enum {
     LTV_PKT_HS_OFFER   = 2,
     LTV_PKT_HS_ACCEPT  = 3,
     LTV_PKT_DATA_BURST = 4,
-    LTV_PKT_SACK       = 5
+    LTV_PKT_SACK       = 5,
+    LTV_PKT_EMPTY_TURN = 6
 } ltv_pkt_type_t;
 
 typedef enum {
@@ -50,6 +51,7 @@ typedef enum {
 #define LTV_SACK_FLAG_GATEWAY_CUSTODY   0x04u /* Authorizes boat to purge confirmed records! */
 #define LTV_SACK_FLAG_TURN_HANDOFF      0x08u
 #define LTV_SACK_FLAG_SESSION_COMPLETE  0x10u
+#define LTV_SACK_FLAG_CONTINUE          0x20u /* original sender retains turn */
 
 typedef struct {
     uint16_t origin_id;
@@ -142,6 +144,10 @@ bool ltv_decode_handshake(const uint8_t *in, size_t len, ltv_handshake_frame_t *
 
 size_t ltv_encode_data_burst(const ltv_data_burst_frame_t *f, uint8_t *out, size_t cap);
 bool ltv_decode_data_burst(const uint8_t *in, size_t len, ltv_data_burst_frame_t *out);
+
+/* Empty turn is a five-byte control frame, never a stored DATA record. */
+size_t ltv_encode_empty_turn(uint16_t session, uint8_t burst, uint8_t *out, size_t cap);
+bool ltv_decode_empty_turn(const uint8_t *in, size_t len, uint16_t *session, uint8_t *burst);
 
 size_t ltv_encode_sack(const ltv_sack_frame_t *f, uint8_t *out, size_t cap);
 bool ltv_decode_sack(const uint8_t *in, size_t len, ltv_sack_frame_t *out);

@@ -54,6 +54,11 @@ typedef struct {
     int16_t last_rx_rssi_dbm;
     int8_t last_rx_snr_db;
     uint8_t burst_rounds_done;
+    uint8_t session_max_burst;
+    bool cad_pending;
+    bool rx_burst_seen;
+    uint64_t tx_not_before_us;
+    uint64_t session_deadline_us;
 
     /* Telemetry counters */
     uint32_t beacons_tx;
@@ -65,6 +70,9 @@ typedef struct {
     uint32_t retransmissions_saved_by_bloom;
     uint32_t cad_deferrals;
     uint32_t adr_profile_switches;
+    uint32_t empty_turns_tx;
+    uint32_t session_timeouts;
+    uint32_t radio_errors;
 } ltv_dtn_node_t;
 
 /* Recommend SF, BW, and TX power from measured RSSI/SNR + recent burst delivery ratio */
