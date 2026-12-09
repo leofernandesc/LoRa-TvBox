@@ -22,6 +22,8 @@ typedef struct {
     ltv_band_plan_t band_plan;
     uint8_t max_burst_packets;   /* 1..32, default 32 */
     bool adr_enabled;
+    bool manual_beacons_only; /* suppress scheduled beacons, explicit API still usable */
+    uint16_t expected_peer_id; /* zero permits any peer */
     uint8_t network_psk[16];     /* Group PSK for SACK / Gateway Custody authentication */
     uint32_t beacon_interval_ms; /* e.g., 5000 ms Gateway, 8000 ms Boat */
     bool tvbox_durable_ready;    /* True when local TV Box / SQLite storage commits synchronously */

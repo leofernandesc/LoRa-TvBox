@@ -29,6 +29,7 @@ typedef struct {
     uint8_t regs_126x_rx_gain;
     bool fem_rx_en;
     bool fem_tx_hp;
+    bool fail_set_tx;
     uint32_t spi_calls;
     unsigned tcxo_commands;
     uint8_t tcxo_code;
@@ -62,6 +63,7 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
             rx[1] = c->regs_127x[addr];
         }
     } else if (c->is_sx126x && len >= 1u && tx) {
+        if (tx[0] == 0x83u && c->fail_set_tx) return -1;
         if (tx[0] == 0x97u && len == 5u) {
             c->tcxo_commands++;
             c->tcxo_code = tx[1];
@@ -152,6 +154,10 @@ static void test_sx1262_and_sx1278_drivers(void)
     bool busy = true;
     assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && !busy);
     assert(hal1262.transmit(&hal1262, dummy255, 255u, 500u) == LTV_RADIO_OK);
+    chip1262.fail_set_tx = true;
+    assert(hal1262.transmit(&hal1262, dummy255, 255u, 500u) == LTV_RADIO_ERR_BUS);
+    assert(!chip1262.fem_tx_hp && !chip1262.fem_rx_en);
+    chip1262.fail_set_tx = false;
 
     /* External SX1262: no implied Heltec TCXO/FEM/pins. */
     ltv_board_config_t ext;
@@ -589,9 +595,12 @@ static void test_session_turns_and_cad(void)
     ltv_lora_make_band_plan(board.band, true, &cfg.band_plan);
     cfg.max_burst_packets = 2u;
     cfg.beacon_interval_ms = 30000u;
+    cfg.manual_beacons_only = true;
+    cfg.expected_peer_id = 2u;
     cfg.node_id = 1u;
     assert(ltv_dtn_node_init(&na, &cfg, &ra, &a));
     cfg.node_id = 2u;
+    cfg.expected_peer_id = 1u;
     cfg.max_burst_packets = 4u; /* negotiated down to 2 */
     assert(ltv_dtn_node_init(&nb, &cfg, &rb, &b));
     for (uint8_t k = 0; k < 5u; ++k)
@@ -626,7 +635,12 @@ static void test_session_turns_and_cad(void)
     assert(b.stats_gateway_purged == 0u);
     for (size_t k = 0; k < LTV_STORE_MAX_ITEMS; ++k)
         assert(b.items[k].last_acked_peer == 0u);
-    printf("[PASS] Empty initiator, negotiated window, multiple bursts, CAD backoff and retained data\n");
+    unsigned beacons_a = na.beacons_tx, beacons_b = nb.beacons_tx;
+    ltv_mock_air_advance_us(&air, 40000000u);
+    ltv_dtn_node_tick(&na, air.clock_us);
+    ltv_dtn_node_tick(&nb, air.clock_us);
+    assert(na.beacons_tx == beacons_a && nb.beacons_tx == beacons_b);
+    printf("[PASS] Empty initiator, negotiated window, multiple bursts, CAD backoff, retained data and manual beacon suppression\n");
 }
 
 /* Controlled link fault injection: the sender still sees TxDone and the

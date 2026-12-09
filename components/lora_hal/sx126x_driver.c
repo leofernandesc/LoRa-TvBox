@@ -428,17 +428,13 @@ static ltv_radio_status_t sx126x_transmit_impl(ltv_radio_hal_t *radio, const uin
         (uint8_t)(hw_timeout & 0xFFu)
     };
     st = sx126x_xfer(ctx, cmd_tx, NULL, sizeof(cmd_tx));
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
+    if (st != LTV_RADIO_OK) goto tx_failed;
 
     uint32_t loops = (timeout_ms > 0u ? timeout_ms : 1000u) * 5u;
     for (uint32_t i = 0; i <= loops; ++i) {
         uint16_t irq = 0u;
         st = sx126x_get_irq(ctx, &irq);
-        if (st != LTV_RADIO_OK) {
-            return st;
-        }
+        if (st != LTV_RADIO_OK) goto tx_failed;
         if ((irq & SX126X_IRQ_TX_DONE) != 0u) {
             (void)sx126x_clear_irq(ctx, 0xFFFFu);
             if (ctx->bus.set_fem_mode) {
@@ -448,11 +444,19 @@ static ltv_radio_status_t sx126x_transmit_impl(ltv_radio_hal_t *radio, const uin
         }
         if ((irq & SX126X_IRQ_TIMEOUT) != 0u) {
             (void)sx126x_clear_irq(ctx, 0xFFFFu);
-            return LTV_RADIO_ERR_TIMEOUT;
+            st = LTV_RADIO_ERR_TIMEOUT;
+            goto tx_failed;
         }
         ctx->bus.delay_us(ctx->bus.ctx, 200u);
     }
-    return LTV_RADIO_ERR_TIMEOUT;
+    st = LTV_RADIO_ERR_TIMEOUT;
+tx_failed:
+    /* Disable the external front end even if the SPI bus is no longer
+     * responding. Best-effort radio standby, without masking root error. */
+    if (ctx->bus.set_fem_mode) ctx->bus.set_fem_mode(ctx->bus.ctx, false, false);
+    (void)sx126x_xfer(ctx, cmd_stdby, NULL, sizeof(cmd_stdby));
+    ctx->in_rx = false;
+    return st;
 }
 
 static ltv_radio_status_t sx126x_start_rx_impl(ltv_radio_hal_t *radio)
@@ -568,6 +572,7 @@ static ltv_radio_status_t sx126x_standby_impl(ltv_radio_hal_t *radio)
 {
     ltv_sx126x_ctx_t *ctx = (ltv_sx126x_ctx_t *)radio->impl;
     ctx->in_rx = false;
+    if (ctx->bus.set_fem_mode) ctx->bus.set_fem_mode(ctx->bus.ctx, false, false);
     uint8_t cmd[2] = {SX126X_CMD_SET_STANDBY, 0x00u};
     return sx126x_xfer(ctx, cmd, NULL, sizeof(cmd));
 }

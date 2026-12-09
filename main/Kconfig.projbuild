@@ -140,6 +140,15 @@ menu "LoRa-TvBox DTN Configuration"
             Leave disabled for initial board bring-up. Enabling starts automatic
             beacons and DTN sessions; use only an approved experimental RF profile.
 
+    config LTV_BENCH_USB_SESSION
+        bool "Manual, bounded V4.3 DTN radio session over USB console"
+        depends on LTV_BOARD_HELTEC_V4 && LTV_V4_REV_43 && LTV_RF_BAND_915_AU && LTV_NODE_ROLE_BOAT && ESP_CONSOLE_USB_SERIAL_JTAG && !LTV_EXPERIMENTAL_RF_TX
+        default n
+        help
+            Isolated bench only. No TX at boot, no periodic beacons.
+            NODE 1 ARM; NODE 2 START. One bounded attempt per boot.
+            Explicit supervised authorization and compatible antennas required.
+
     config LTV_ADR_ENABLE
         bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
         default n

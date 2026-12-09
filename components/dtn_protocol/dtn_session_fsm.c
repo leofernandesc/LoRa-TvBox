@@ -361,7 +361,8 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
     if (ptype == LTV_PKT_BEACON && node->state == LTV_FSM_DISCOVERY_LISTEN) {
         ltv_beacon_frame_t bcn;
         if (!ltv_decode_beacon(buf, len, &bcn) || !bcn.src_id ||
-            bcn.src_id == node->cfg.node_id || bcn.role > LTV_ROLE_GATEWAY_FIXED) {
+            bcn.src_id == node->cfg.node_id || bcn.role > LTV_ROLE_GATEWAY_FIXED ||
+            (node->cfg.expected_peer_id && bcn.src_id != node->cfg.expected_peer_id)) {
             return;
         }
         /* Respect Gateway TDMA scheduling if Gateway designated another boat */
@@ -432,6 +433,7 @@ static void handle_rx_packet(ltv_dtn_node_t *node, const uint8_t *buf, uint8_t l
         ltv_handshake_frame_t offer;
         if (!ltv_decode_handshake(buf, len, &offer) || offer.dst_id != node->cfg.node_id ||
             !offer.src_id || offer.src_id == node->cfg.node_id || !offer.session_id ||
+            (node->cfg.expected_peer_id && offer.src_id != node->cfg.expected_peer_id) ||
             offer.data_channel_idx >= node->cfg.band_plan.data_channel_count ||
             !offer.max_burst_packets || offer.max_burst_packets > LTV_DTN_MAX_BURST_SLOTS) {
             return;
@@ -622,7 +624,7 @@ void ltv_dtn_node_tick(ltv_dtn_node_t *node, uint64_t now_us)
     if (node->state == LTV_FSM_BURST_TX) {
         step_data_burst_tx_one_slot(node, now_us);
     } else if (node->state == LTV_FSM_DISCOVERY_LISTEN) {
-        if (now_us >= node->next_beacon_us) {
+        if (!node->cfg.manual_beacons_only && now_us >= node->next_beacon_us) {
             (void)ltv_dtn_node_send_beacon(node, now_us);
         }
     } else if (node->state == LTV_FSM_BURST_RX && now_us >= node->state_deadline_us) {

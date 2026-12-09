@@ -15,6 +15,9 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
+#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+#include "manual_rf_bench.h"
+#endif
 
 static const char *TAG = "lora_tvbox_dtn";
 
@@ -48,7 +51,7 @@ static ltv_bundle_store_t g_store;
 static ltv_dtn_node_t g_dtn_node;
 static ltv_tvb_persist_t g_persistence;
 
-#if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
+#if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX) && !defined(CONFIG_LTV_BENCH_USB_SESSION)
 static ltv_radio_status_t rf_tx_locked(ltv_radio_hal_t *radio, const uint8_t *payload,
                                      uint8_t len, uint32_t timeout_ms)
 {
@@ -77,6 +80,7 @@ static esp_err_t init_tvbox_uart(void)
                        UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 }
 
+#if !defined(CONFIG_LTV_BENCH_USB_SESSION)
 static void poll_tvbox_serial_bridge(uint64_t now_us)
 {
     static uint8_t frame_buf[LTV_TVB_MAX_COBS_FRAME];
@@ -161,6 +165,8 @@ static void pump_tvbox_persistence(uint64_t now_us)
             ESP_LOGW(TAG, "Serial persistence write incomplete; retry by timeout");
     }
 }
+
+#endif /* normal serial persistence loop */
 
 void app_main(void)
 {
@@ -247,7 +253,9 @@ void app_main(void)
         ESP_LOGE(TAG, "Radio HAL bind failed (%d)", (int)bind_status);
         return;
     }
-#if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
+#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+    if (!ltv_bench_install_tx_gate(&g_radio)) return;
+#elif !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
     /* Defense in depth: the FSM is not ticked and no caller can invoke TX
      * through this HAL in a receive-only bring-up image. */
     g_radio.transmit = rf_tx_locked;
@@ -274,7 +282,21 @@ void app_main(void)
     cfg.band_plan.burst_fast_mod.cr_denom = (uint8_t)CONFIG_LTV_BURST_CR_DENOM;
     cfg.band_plan.burst_fast_mod.tx_power_dbm = (int8_t)CONFIG_LTV_TX_POWER_DBM;
     cfg.max_burst_packets = (uint8_t)CONFIG_LTV_MAX_BURST_PACKETS;
-#if defined(CONFIG_LTV_ADR_ENABLE)
+#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+    if (cfg.node_id != 1u && cfg.node_id != 2u) {
+        ESP_LOGE(TAG, "Bench requires NODE 1 or 2");
+        return;
+    }
+    cfg.manual_beacons_only = true;
+    cfg.expected_peer_id = (uint16_t)(3u - cfg.node_id);
+    cfg.max_burst_packets = 2u;
+    cfg.band_plan.discovery_mod.tx_power_dbm = 2;
+    cfg.band_plan.burst_fast_mod.tx_power_dbm = 2;
+    cfg.band_plan.burst_medium_mod.tx_power_dbm = 2;
+    cfg.band_plan.burst_robust_mod.tx_power_dbm = 2;
+    cfg.band_plan.data_channel_count = 1u;
+#endif
+#if defined(CONFIG_LTV_ADR_ENABLE) && !defined(CONFIG_LTV_BENCH_USB_SESSION)
     cfg.adr_enabled = true;
 #endif
     /* Provisioned prototype group key (override via NVS in field deployment) */
@@ -304,6 +326,10 @@ void app_main(void)
              CONFIG_LTV_TVBOX_UART_PORT, CONFIG_LTV_TVBOX_UART_TX_GPIO,
              CONFIG_LTV_TVBOX_UART_RX_GPIO, CONFIG_LTV_TVBOX_UART_BAUD,
              board.pins.fem_csd_gpio, board.pins.fem_cps_gpio);
+#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+    /* Isolated synthetic RAM records: never bridge them into SQLite. */
+    ltv_bench_run(&g_dtn_node, &g_store);
+#else
     for (;;) {
         uint64_t now_us = (uint64_t)esp_timer_get_time();
         poll_tvbox_serial_bridge(now_us);
@@ -313,5 +339,6 @@ void app_main(void)
         pump_tvbox_persistence((uint64_t)esp_timer_get_time());
         vTaskDelay(pdMS_TO_TICKS(5));
     }
+#endif
 }
 #endif
