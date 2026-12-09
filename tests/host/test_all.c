@@ -12,6 +12,7 @@
         }                                                                                \
     } while (0)
 
+#include "dtn_auth.h"
 #include "dtn_bundle_store.h"
 #include "dtn_session_fsm.h"
 #include "dtn_wire.h"
@@ -980,8 +981,51 @@ static void test_wire_strict_lengths(void)
     printf("[PASS] Strict frame length, identity and negotiated field validation\n");
 }
 
+static void test_standard_hmac(void)
+{
+    /* RFC 4231 test cases 1 and 2. Independent full known-answer values. */
+    const uint8_t expected1[32] = {
+        0xb0,0x34,0x4c,0x61,0xd8,0xdb,0x38,0x53,0x5c,0xa8,0xaf,0xce,0xaf,0x0b,0xf1,0x2b,
+        0x88,0x1d,0xc2,0x00,0xc9,0x83,0x3d,0xa7,0x26,0xe9,0x37,0x6c,0x2e,0x32,0xcf,0xf7
+    };
+    const uint8_t expected2[32] = {
+        0x5b,0xdc,0xc1,0x46,0xbf,0x60,0x75,0x4e,0x6a,0x04,0x24,0x26,0x08,0x95,0x75,0xc7,
+        0x5a,0x00,0x3f,0x08,0x9d,0x27,0x39,0x83,0x9d,0xec,0x58,0xb9,0x64,0xec,0x38,0x43
+    };
+    uint8_t key1[20], out[32];
+    memset(key1, 0x0b, sizeof(key1));
+    assert(ltv_auth_hmac_sha256(key1, sizeof(key1), (const uint8_t *)"Hi There", 8u, out));
+    assert(memcmp(out, expected1, sizeof(out)) == 0);
+    assert(ltv_auth_hmac_sha256((const uint8_t *)"Jefe", 4u,
+        (const uint8_t *)"what do ya want for nothing?", 28u, out));
+    assert(memcmp(out, expected2, sizeof(out)) == 0);
+    uint8_t key[32], other[32], tag[16], changed[16];
+    memset(key, 0xA5, sizeof(key)); memcpy(other, key, sizeof(key)); other[0] ^= 1u;
+    uint8_t payload[] = {0,1,2,0,255};
+    assert(ltv_auth_tag(key, payload, sizeof(payload), tag));
+    assert(ltv_auth_hmac_sha256(key, sizeof(key), payload, sizeof(payload), out));
+    assert(memcmp(out, tag, sizeof(tag)) == 0);
+    assert(ltv_auth_verify(key, payload, sizeof(payload), tag));
+    assert(!ltv_auth_verify(other, payload, sizeof(payload), tag));
+    assert(!ltv_auth_verify(key, payload, sizeof(payload)-1u, tag));
+    payload[0] ^= 1u;
+    assert(!ltv_auth_verify(key, payload, sizeof(payload), tag));
+    payload[0] ^= 1u;
+    memcpy(changed, tag, sizeof(tag)); changed[15] ^= 1u;
+    assert(!ltv_auth_verify(key, payload, sizeof(payload), changed));
+    assert(ltv_auth_tag(key, NULL, 0u, changed));
+    assert(ltv_auth_verify(key, NULL, 0u, changed));
+    assert(!ltv_auth_tag(NULL, payload, sizeof(payload), changed));
+    for (size_t i=0; i<sizeof(changed); ++i) assert(changed[i] == 0u);
+    assert(!ltv_auth_verify(NULL, payload, sizeof(payload), tag));
+    assert(!ltv_auth_verify(key, NULL, 1u, tag));
+    assert(!ltv_auth_verify(key, payload, sizeof(payload), NULL));
+    printf("[PASS] Standard HMAC-SHA256 RFC4231 vectors, truncation, negative verification and invalid inputs\n");
+}
+
 int main(void)
 {
+    test_standard_hmac();
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
     test_board_presets_and_toa();
     test_sx1262_and_sx1278_drivers();

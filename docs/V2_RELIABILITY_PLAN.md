@@ -19,3 +19,7 @@ This branch is NOT deployment-ready. No physical or host execution is claimed by
 4. Replace provisional keyed mixer and public prototype key with standard authentication, provisioned keys, peer/session binding and replay protection; only then enable verified gateway custody.
 5. Rework telemetry limits (including altitude if required), Bloom recovery and simulation metrics; compare using actual distinct sample IDs.
 6. Build ESP32-S3, confirm V4 revision/FEM, band, antenna and USB/UART path, then controlled hardware bring-up. Two compatible radios are required for over-air tests. RA-02 at 433 MHz is not a 915 MHz peer.
+
+## Recorded physical baseline
+
+2026-12-09: 41a5322 passed one complete bidirectional DTN exchange on two Heltec V4.3 boards; see V2_HELTEC_V4_MANUAL_SESSION.md. UART1/SQLite integration and calibrated link metrics remain pending. Start phase 5A as a standalone cryptographic foundation, without changing the validated V3 wire format or enabling custody. See V2_AUTH_PLAN.md. No field deployment.

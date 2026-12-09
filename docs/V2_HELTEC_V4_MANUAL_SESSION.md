@@ -27,3 +27,22 @@ Before any RF session: in new app-only bench images run STATUS then CADTEST on e
 User supplied both complete console logs at c449192 (host runner 1f68790). Initial USB resets before ARM/START; both ready with correct IDs, zero attempts. NODE 2 completed one beacon TX; NODE 1 had last RSSI=0 dBm/SNR=12 dB but no TX attempt, no denied TX and no radio error; both reached 30 s limit and standby=0/RF_LOCKED=1. No handshake, DATA or SACK. CADTEST had previously passed on both. The sample does not prove a valid beacon: raw frame, length, IRQ and decoded fields were not recorded. Expected seed inventory digests differ (node 1 0x914437AB, node 2 0xCBB937AB). A rejected/malformed/other packet or a clear/busy CAD result cannot be distinguished from the old logs.
 
 Add exact TX FIFO readback before physical TX in bench profile; raw RX IRQ/length/offset/status fields; first 24 bytes of each frame (full 17-byte beacon); decoded beacon source/count/digest; CAD and HAL errors. No protocol change, no CAD bypass, no RF power increase. Conservative 2 MHz SPI only for bench (was 8 MHz), padded DMA staging with exact bit count and 1 us NSS-to-next-check guard (Semtech SPI BUSY can assert up to 600 ns after NSS rises; Espressif SPI DMA alignment guidance). These are preventive fixes, not a proven root cause. Driver now checks IRQ clear and reports packet-status SPI error rather than silently delivering zero metrics. Host mock covers realistic FIFO offset, 17/255 bytes, signed metrics, bad CRC, insufficient capacity and SPI failure. Keep same isolated two-node one-session gate. No need to repeat CADTEST, board initialization or alter RF settings. Use new binaries only after build validation, app-only flash as before. Capture both complete logs, including BENCH_RX/TX, RX_FIFO, TX_FIFO_VERIFY and BENCH_CAD. If still failing, compare actual beacon bytes before changing any RF/protocol setting. No automatic retries.
+
+## Stage 4D.2 — physical PASS, 2026-12-09
+
+Both complete user-supplied console logs inspected. Firmware 41a5322837ef51bf56f84d7a75c15f04ea1e268f, ESP-IDF 5.5.6, V4.3, 16 MB flash, bench SPI 2 MHz. Local binary SHA-256: NODE 1 d166a6efc51c1fb05339cf36a6431c5f615388c7f11edfbc7c4d8a438b4f8c9e; NODE 2 be5708787818440a157ca344008b664e17664efd9063ceae650b3e5e3a7a2d08 (user-reported build hashes, not independent flash readback). Source pasted terminal transcript SHA-256 52ee96518893b05308245dbe147934ca776e0fe39d21e1b7f5994310c0bcaa9d; raw logs retained locally by operator, not published here.
+
+| Metric | NODE 1 | NODE 2 |
+|---|---:|---:|
+| TX attempts / successful / denied | 7 / 7 / 0 | 8 / 8 / 0 |
+| Beacon TX / completed handshakes | 0 / 1 | 1 / 1 |
+| DATA TX / RX | 3 / 3 | 3 / 3 |
+| SACK TX / RX | 3 / 2 | 2 / 3 |
+| Unique / duplicates / purge | 3 / 0 / 0 | 3 / 0 / 0 |
+| Timeouts / errors | 0 / 0 | 0 / 0 |
+| Local / peer masks | 0x7 / 0x7 | 0x7 / 0x7 |
+| Result / standby / RF lock | PASS / 0 / 1 | PASS / 0 / 1 |
+
+All 12 record checks (6 on each device) exact=1; six unique records transferred (320 payload bytes each direction). 15 successful TX frames, 1027 bytes of DTN wire frames including 730 DATA bytes and 297 control bytes (excludes PHY overhead). Full 17 B beacon matches on both consoles; DATA trace prefixes and lengths match, and full payloads are checked by the receiving firmware. NODE 2 local BENCH_STARTED at 7401 ms and BENCH_RESULT at 8432 ms: 1.031 s elapsed, aggregate useful payload goodput ~4.97 kbps (single short instrumented bidirectional session; not maximum PHY rate or statistically characterized throughput). NODE 1 armed at 7381 ms and ended at 8430 ms. No comparison of timestamps across independent clocks is required.
+
+PASS for the physical DTN session only. Stage 4 overall PARTIAL until UART1/SQLite physical integration. Reported RSSI 0 to -2 dBm, SNR +12 to +14 dB, including zero raw RSSI values; RF level measurement is not validated. Do not use these for link budget or ADR conclusions. Multiple SPI/timing changes preceded success, so root cause was not isolated. Do not repeat the physical gate unnecessarily. Preserve 41a5322 as the tested baseline; later protocol changes need separate regression. Custody remains disabled, no security or long-range claims.

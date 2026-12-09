@@ -5,9 +5,11 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 
 add_executable(test_lora_dtn_host
     test_all.c
+    "${REPO_ROOT}/components/dtn_protocol/dtn_auth.c"
     "${REPO_ROOT}/components/lora_hal/lora_common.c"
     "${REPO_ROOT}/components/lora_hal/sx126x_driver.c"
     "${REPO_ROOT}/components/lora_hal/sx127x_driver.c"
@@ -26,6 +28,8 @@ target_include_directories(test_lora_dtn_host PRIVATE
     "${REPO_ROOT}/components/dtn_protocol/include"
     "${REPO_ROOT}/components/tvbox_bridge/include"
 )
+
+target_link_libraries(test_lora_dtn_host PRIVATE OpenSSL::Crypto)
 
 if(UNIX)
     target_link_libraries(test_lora_dtn_host PRIVATE m)

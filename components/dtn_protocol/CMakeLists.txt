@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "dtn_wire.c"
+        "dtn_auth.c"
         "dtn_bundle_store.c"
         "dtn_session_fsm.c"
     INCLUDE_DIRS
@@ -8,4 +9,6 @@ idf_component_register(
     REQUIRES
         lora_hal
         telemetry_codec
+    PRIV_REQUIRES
+        mbedtls
 )
