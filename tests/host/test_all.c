@@ -1023,9 +1023,93 @@ static void test_standard_hmac(void)
     printf("[PASS] Standard HMAC-SHA256 RFC4231 vectors, truncation, negative verification and invalid inputs\n");
 }
 
+static void test_auth_sessions(void)
+{
+    ltv_auth_session_t a={0}, b={0}, reboot={0};
+    uint8_t key[32], wrong[32], ni[16], nr[16], nr2[16];
+    for (uint8_t k=0;k<32u;++k) key[k]=k;
+    memcpy(wrong,key,32u); wrong[31]^=1u;
+    for (uint8_t k=0;k<16u;++k) {ni[k]=k+1u; nr[k]=k+17u; nr2[k]=k+33u;}
+    uint8_t offer[16], accept[16], confirm[16], tag[16], saved[16], bad[16];
+    const uint8_t offer_ref[16]={0xf6,0xc7,0xd5,0xe6,0x00,0x22,0x1a,0xe1,0x76,0x76,0x02,0x7d,0xbb,0x30,0x79,0x45};
+    const uint8_t accept_ref[16]={0xfa,0x21,0x4c,0x0f,0xfa,0xad,0x36,0x0e,0x02,0x82,0x88,0x49,0xcb,0x23,0xe4,0x23};
+    const uint8_t confirm_ref[16]={0x30,0xbc,0x38,0x36,0xc2,0x35,0x52,0xb6,0x1c,0x6e,0xd3,0xea,0xe5,0x49,0xcd,0x49};
+    const uint8_t frame_ref[16]={0x4c,0xd1,0xbb,0xb2,0x54,0xa2,0x84,0x97,0xe5,0xc2,0x7a,0x7e,0x04,0x2c,0x84,0x91};
+    uint8_t body[]={0,1,2,0,255};
+    uint32_t ctr=0u;
+    assert(!ltv_auth_seal(&a,body,sizeof(body),&ctr,tag));
+    assert(ltv_auth_begin(&a,key,1,2,0xF007,ni,offer));
+    assert(memcmp(offer,offer_ref,16u)==0 && a.phase==LTV_AUTH_WAIT_ACCEPT);
+    assert(!ltv_auth_reply(&b,wrong,1,2,0xF007,ni,offer,nr,accept));
+    assert(!ltv_auth_reply(&b,key,1,3,0xF007,ni,offer,nr,accept));
+    assert(!ltv_auth_reply(&b,key,1,2,0xF008,ni,offer,nr,accept));
+    assert(!ltv_auth_reply(&b,key,1,2,0xF007,ni,offer,ni,accept));
+    assert(ltv_auth_reply(&b,key,1,2,0xF007,ni,offer,nr,accept));
+    assert(memcmp(accept,accept_ref,16u)==0 && b.phase==LTV_AUTH_WAIT_CONFIRM);
+    assert(!ltv_auth_open(&b,1,body,sizeof(body),frame_ref));
+    assert(!ltv_auth_seal(&b,body,sizeof(body),&ctr,tag));
+    assert(!ltv_auth_accept(&a,key,nr2,accept,confirm));
+    assert(!ltv_auth_accept(&a,wrong,nr,accept,confirm));
+    assert(a.phase==LTV_AUTH_WAIT_ACCEPT);
+    assert(ltv_auth_accept(&a,key,nr,accept,confirm));
+    assert(memcmp(confirm,confirm_ref,16u)==0);
+    memcpy(bad,confirm,16u); bad[0]^=1u;
+    assert(!ltv_auth_confirm(&b,bad) && b.phase==LTV_AUTH_WAIT_CONFIRM);
+    assert(ltv_auth_confirm(&b,confirm));
+    assert(!ltv_auth_confirm(&b,confirm));
+    assert(memcmp(a.tx_key,b.rx_key,32u)==0 && memcmp(a.rx_key,b.tx_key,32u)==0);
+    assert(memcmp(a.tx_key,a.rx_key,32u)!=0);
+    assert(ltv_auth_seal(&a,body,sizeof(body),&ctr,tag) && ctr==1u);
+    assert(memcmp(tag,frame_ref,16u)==0);
+    memcpy(saved,tag,16u);
+    assert(!ltv_auth_open(&a,ctr,body,sizeof(body),tag)); /* reflection */
+    assert(!ltv_auth_open(&b,UINT32_MAX,body,sizeof(body),tag));
+    assert(!ltv_auth_open(&b,2u,body,sizeof(body),tag));
+    assert(b.rx_highest==0u);
+    body[2]^=1u;
+    assert(!ltv_auth_open(&b,ctr,body,sizeof(body),tag));
+    body[2]^=1u;
+    assert(!ltv_auth_open(&b,ctr,body,sizeof(body)-1u,tag));
+    assert(ltv_auth_open(&b,ctr,body,sizeof(body),tag));
+    assert(!ltv_auth_open(&b,ctr,body,sizeof(body),tag));
+    assert(ltv_auth_seal(&b,body,sizeof(body),&ctr,tag) && ctr==1u);
+    assert(ltv_auth_open(&a,ctr,body,sizeof(body),tag));
+    assert(ltv_auth_seal(&a,body,sizeof(body),&ctr,tag) && ctr==2u);
+    memcpy(bad,tag,16u);
+    assert(ltv_auth_seal(&a,body,sizeof(body),&ctr,tag) && ctr==3u);
+    assert(ltv_auth_open(&b,ctr,body,sizeof(body),tag));
+    assert(!ltv_auth_open(&b,2u,body,sizeof(body),bad)); /* lost/reordered */
+    assert(!ltv_auth_open(&b,0u,body,sizeof(body),tag));
+    assert(!ltv_auth_seal(&a,body,256u,&ctr,tag) && a.tx_counter==3u);
+    assert(!ltv_auth_seal(&a,NULL,1u,&ctr,tag) && a.tx_counter==3u);
+    a.tx_counter=UINT32_MAX-1u;
+    assert(ltv_auth_seal(&a,body,sizeof(body),&ctr,tag) && ctr==UINT32_MAX);
+    assert(ltv_auth_open(&b,ctr,body,sizeof(body),tag));
+    assert(!ltv_auth_seal(&a,body,sizeof(body),&ctr,tag) && ctr==0u);
+    /* Responder reboot with same IDs/session ID and replayed old offer.
+     * Fresh responder nonce prevents old confirm/data activation. */
+    assert(ltv_auth_reply(&reboot,key,1,2,0xF007,ni,offer,nr2,accept));
+    assert(!ltv_auth_confirm(&reboot,confirm));
+    assert(!ltv_auth_open(&reboot,1,body,sizeof(body),saved));
+    /* Fresh initiator nonce prevents an old ACCEPT being reused. */
+    assert(ltv_auth_begin(&a,key,1,2,0xF007,nr2,offer));
+    assert(!ltv_auth_accept(&a,key,nr,accept_ref,confirm));
+    ltv_auth_session_reset(&a); ltv_auth_session_reset(&b);
+    ltv_auth_session_reset(&reboot);
+    const uint8_t *bytes=(const uint8_t *)&b;
+    for (size_t k=0;k<sizeof(b);++k) assert(bytes[k]==0u);
+    uint8_t zero[32]={0};
+    assert(!ltv_auth_begin(&a,zero,1,2,1,ni,offer));
+    assert(!ltv_auth_begin(&a,key,1,1,1,ni,offer));
+    assert(!ltv_auth_begin(&a,key,1,2,0,ni,offer));
+    assert(!ltv_auth_begin(&a,key,1,2,1,zero,offer));
+    printf("[PASS] Authenticated session proof vectors, direction separation, tamper/replay, loss, reboot and counter exhaustion\n");
+}
+
 int main(void)
 {
     test_standard_hmac();
+    test_auth_sessions();
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
     test_board_presets_and_toa();
     test_sx1262_and_sx1278_drivers();

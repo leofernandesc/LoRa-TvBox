@@ -13,3 +13,20 @@ Next gates before integrating:
 6. Revalidate the two V4.3 nodes with same supervised gate after protocol integration. Current RSSI readouts are unvalidated; ADR stays off for bench.
 
 No firmware flashing needed for phase 5A itself.
+
+## Phase 5B — detached authenticated-session primitives
+
+Implemented in dtn_auth.c/h; no calls from the V3 FSM yet. Root key is a uniformly random, pairwise 32-byte secret supplied by the caller; this is not a password KDF. Caller generates independent 16-byte nonces with a CSPRNG; all-zero or equal nonces rejected, but entropy quality cannot be verified by this API. Future ESP integration must arrange a documented entropy source (esp_random alone may not supply true random output without an enabled entropy source), provision keys without source/log disclosure, and avoid reuse. No persistence of live session context.
+
+Canonical context C = BE16(initiator) || BE16(responder) || BE16(session_id) || nonce_i[16] || nonce_r[16]. Labels below are ASCII without NUL. H(K,x)=HMAC-SHA256; T=first 16 bytes.
+
+- OFFER = T(H(K, "LTV4-OFFER" || C[0:22])). Responder verifies before deriving keys.
+- ACCEPT = T(H(K, "LTV4-ACCEPT" || C)). Initiator verifies both identities and nonces through C.
+- K_i2r = H(K, "LTV4-I2R" || C); K_r2i = H(K, "LTV4-R2I" || C).
+- CONFIRM = T(H(K_i2r, "LTV4-CONFIRM" || C)). Responder stays pending until verified. Initiator becomes active after ACCEPT; integration must send CONFIRM before DATA, and handle lost confirmations explicitly.
+- Frame tag = T(H(K_direction, "LTV4-FRAME" || BE32(counter) || BE16(body length) || body)). Body must contain the complete future canonical frame including type, version and all security-relevant fields. Current API accepts 0..255 B as a detached helper, not an on-air size claim.
+- Counters start at 1 per direction; strictly increasing on RX, gaps accepted; duplicate or reordered old counters rejected. Only successfully verified frames advance RX. Retransmissions need new counters and existing record identity deduplication. UINT32_MAX may be used once; no wrap. Failed tags cannot advance counters. Reset wipes context. Independent nonce pair prevents old confirm/frame acceptance after reboot; a replayed OFFER can still induce a challenge, so rate limits and availability are future concerns.
+
+Known-answer values independently generated with Python stdlib hmac/hashlib, cross-checked in C against OpenSSL: key 00..1f, ids 1/2, sid f007, ni 01..10, nr 11..20. OFFER f6c7d5e600221ae17676027dbb307945; ACCEPT fa214c0ffaad360e02828849cb23e423; CONFIRM 30bc3836c23552b61c6ed3eae549cd49; frame counter 1 body 00010200ff tag 4cd1bbb254a28497e5c27a7e042c8491. Also tests wrong key/IDs/session/nonce, altered tag/body/length/counter, reflection, pending states, replay and gaps, rekey exhaustion, reset/reboot. Host tests do not prove hardware entropy or physical security.
+
+Next: design full authenticated wire envelope and versioned handshake covering all handshake fields (including modulation, inventories, limits and capabilities), not merely the detached identity proof; handle final confirmation loss and authenticated control before state change. Avoid downgrades. Detached counter+tag alone costs 20 bytes, so legacy DATA 240 B drops to at most 220 B if all other bytes unchanged. Additional framing may reduce further. Need a deliberate fragmentation/migration plan; existing 240 B records cannot be silently truncated. No production keys, RF changes, firmware flash, custody or confidentiality provided by phase 5B.
