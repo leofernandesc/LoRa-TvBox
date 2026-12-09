@@ -30,6 +30,8 @@ typedef struct {
     bool fem_rx_en;
     bool fem_tx_hp;
     uint32_t spi_calls;
+    unsigned tcxo_commands;
+    uint8_t tcxo_code;
 } fake_spi_chip_t;
 
 static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
@@ -60,7 +62,10 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
             rx[1] = c->regs_127x[addr];
         }
     } else if (c->is_sx126x && len >= 1u && tx) {
-        if (tx[0] == 0x0Du && len >= 4u) {
+        if (tx[0] == 0x97u && len == 5u) {
+            c->tcxo_commands++;
+            c->tcxo_code = tx[1];
+        } else if (tx[0] == 0x0Du && len >= 4u) {
             uint16_t addr = (uint16_t)(((uint16_t)tx[1] << 8) | tx[2]);
             if (addr == 0x0889u) c->regs_126x_tx_mod = tx[3];
             if (addr == 0x08ACu) c->regs_126x_rx_gain = tx[3];
@@ -147,6 +152,25 @@ static void test_sx1262_and_sx1278_drivers(void)
     bool busy = true;
     assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && !busy);
     assert(hal1262.transmit(&hal1262, dummy255, 255u, 500u) == LTV_RADIO_OK);
+
+    /* External SX1262: no implied Heltec TCXO/FEM/pins. */
+    ltv_board_config_t ext;
+    ltv_lora_make_board_config(LTV_BOARD_PRESET_CUSTOM_SX1262, &ext);
+    assert(ext.chip == LTV_CHIP_SX1262 && ext.pins.nss_gpio < 0 &&
+           !ext.has_tcxo_dio3 && !ext.dio2_rf_switch && ext.pins.fem_csd_gpio < 0);
+    chip1262.tcxo_commands = 0u;
+    assert(ltv_sx126x_bind(&hal1262, &ctx1262, &ext, &bus1262) == LTV_RADIO_OK);
+    assert(hal1262.init(&hal1262) == LTV_RADIO_OK && chip1262.tcxo_commands == 0u);
+    const uint16_t voltages[] = {1600,1700,1800,2200,2400,2700,3000,3300};
+    ext.has_tcxo_dio3 = true;
+    for (uint8_t k = 0; k < 8u; ++k) {
+        ext.tcxo_Mv = voltages[k];
+        assert(ltv_sx126x_bind(&hal1262, &ctx1262, &ext, &bus1262) == LTV_RADIO_OK);
+        assert(hal1262.init(&hal1262) == LTV_RADIO_OK && chip1262.tcxo_code == k);
+    }
+    ext.tcxo_Mv = 2000u;
+    assert(ltv_sx126x_bind(&hal1262, &ctx1262, &ext, &bus1262) == LTV_RADIO_OK);
+    assert(hal1262.init(&hal1262) == LTV_RADIO_ERR_INVALID_ARG);
 
     /* 2. Bench 433 MHz RA-02 SX1278 @ 433.92 MHz BW500 SF7 */
     fake_spi_chip_t chip1278 = { .is_sx126x = false };

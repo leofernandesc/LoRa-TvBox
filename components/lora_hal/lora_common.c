@@ -87,6 +87,19 @@ void ltv_lora_make_board_config(ltv_board_preset_t preset, ltv_board_config_t *o
         out->max_tx_power_dbm = 17;
         break;
 
+    case LTV_BOARD_PRESET_CUSTOM_SX1262:
+        out->chip = LTV_CHIP_SX1262;
+        out->band = LTV_BAND_915_928;
+        out->pins.nss_gpio = -1;
+        out->pins.sck_gpio = -1;
+        out->pins.mosi_gpio = -1;
+        out->pins.miso_gpio = -1;
+        out->pins.rst_gpio = -1;
+        out->pins.dio_irq_gpio = -1;
+        out->spi_clock_hz = 1000000u;
+        out->max_tx_power_dbm = 22;
+        break;
+
     case LTV_BOARD_PRESET_CUSTOM_SX1268:
     default:
         out->chip = LTV_CHIP_SX1268;

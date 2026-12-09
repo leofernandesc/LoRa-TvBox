@@ -21,6 +21,33 @@ menu "LoRa-TvBox DTN Configuration"
             bool "Custom ESP32/S3 + SX1276/SX1278 Board"
     endchoice
 
+    config LTV_CUSTOM_SX126X_CONFIRMED
+        bool "External SX1262/1268 wiring, oscillator, RF switch and band verified"
+        depends on LTV_BOARD_CUSTOM_SX126X
+        default n
+
+    config LTV_CUSTOM_SX1268
+        bool "External chip is SX1268 (not SX1262)"
+        depends on LTV_BOARD_CUSTOM_SX126X
+        default n
+
+    config LTV_CUSTOM_TCXO_MV
+        int "DIO3 TCXO voltage in mV (0 for crystal or independently supplied oscillator)"
+        depends on LTV_BOARD_CUSTOM_SX126X
+        default 0
+        range 0 3300
+
+    config LTV_CUSTOM_DIO2_RF_SWITCH
+        bool "DIO2 controls module RF switch"
+        depends on LTV_BOARD_CUSTOM_SX126X
+        default n
+
+    config LTV_CUSTOM_SPI_HZ
+        int "External SPI clock (Hz)"
+        depends on LTV_BOARD_CUSTOM_SX126X
+        default 1000000
+        range 100000 8000000
+
     choice LTV_V4_REVISION
         prompt "Heltec V4 FEM revision (verify PCB marking before flash)"
         depends on LTV_BOARD_HELTEC_V4
@@ -101,6 +128,7 @@ menu "LoRa-TvBox DTN Configuration"
 
     config LTV_TX_POWER_DBM
         int "Default Conducted TX Power (dBm)"
+        default 2 if LTV_BOARD_CUSTOM_SX126X
         default 14 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_HELTEC_V2
         default 7 if LTV_BOARD_ESP32_RA02_433
         range 2 22
@@ -124,6 +152,7 @@ menu "LoRa-TvBox DTN Configuration"
     menu "SPI & Radio GPIO Pin Mapping"
         config LTV_PIN_SPI_MOSI
             int "LoRa SPI MOSI GPIO"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 10 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
             default 27 if LTV_BOARD_HELTEC_V2
             default 23 if LTV_BOARD_ESP32_RA02_433
@@ -131,12 +160,14 @@ menu "LoRa-TvBox DTN Configuration"
 
         config LTV_PIN_SPI_MISO
             int "LoRa SPI MISO GPIO"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 11 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
             default 19 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433
             default 11
 
         config LTV_PIN_SPI_SCK
             int "LoRa SPI SCK GPIO"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 9 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
             default 5 if LTV_BOARD_HELTEC_V2
             default 18 if LTV_BOARD_ESP32_RA02_433
@@ -144,6 +175,7 @@ menu "LoRa-TvBox DTN Configuration"
 
         config LTV_PIN_SPI_NSS
             int "LoRa SPI NSS (CS) GPIO"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 8 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
             default 18 if LTV_BOARD_HELTEC_V2
             default 27 if LTV_BOARD_ESP32_RA02_433
@@ -151,17 +183,20 @@ menu "LoRa-TvBox DTN Configuration"
 
         config LTV_PIN_RADIO_RST
             int "LoRa NRST GPIO"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 12 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3
             default 14 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433
             default 12
 
         config LTV_PIN_RADIO_BUSY
             int "SX126x BUSY GPIO (-1 if SX127x)"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 13 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_CUSTOM_SX126X
             default -1
 
         config LTV_PIN_RADIO_DIO_IRQ
             int "Primary Radio IRQ GPIO (DIO1 on SX126x, DIO0 on SX127x)"
+            default -1 if LTV_BOARD_CUSTOM_SX126X
             default 14 if LTV_BOARD_HELTEC_V4 || LTV_BOARD_HELTEC_V3 || LTV_BOARD_CUSTOM_SX126X
             default 26 if LTV_BOARD_HELTEC_V2 || LTV_BOARD_ESP32_RA02_433 || LTV_BOARD_CUSTOM_SX127X
             default 14

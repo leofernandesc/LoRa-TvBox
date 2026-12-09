@@ -83,6 +83,22 @@ ltv_radio_status_t ltv_esp_init_bus_port(const ltv_board_config_t *board, ltv_bu
     if (!board || !out_bus) {
         return LTV_RADIO_ERR_INVALID_ARG;
     }
+    const int pins[] = {board->pins.mosi_gpio, board->pins.miso_gpio,
+        board->pins.sck_gpio, board->pins.nss_gpio, board->pins.rst_gpio,
+        board->pins.busy_gpio, board->pins.dio_irq_gpio, board->pins.vext_gpio,
+        board->pins.fem_csd_gpio, board->pins.fem_cps_gpio};
+    for (size_t i = 0; i < sizeof(pins)/sizeof(pins[0]); ++i) {
+        if (pins[i] < 0) {
+            if (i < 5u) return LTV_RADIO_ERR_INVALID_ARG;
+            continue;
+        }
+        bool output = i == 0u || i == 2u || i == 3u || i == 4u || i >= 7u;
+        if (!GPIO_IS_VALID_GPIO(pins[i]) ||
+            (output && !GPIO_IS_VALID_OUTPUT_GPIO(pins[i])))
+            return LTV_RADIO_ERR_INVALID_ARG;
+        for (size_t j = 0; j < i; ++j)
+            if (pins[i] == pins[j]) return LTV_RADIO_ERR_INVALID_ARG;
+    }
     g_esp_bus.pins = board->pins;
 
     /* Configure output GPIOs: NSS, RST, optional Vext (active low on Heltec), optional V4 FEM */

@@ -27,7 +27,8 @@ typedef enum {
     LTV_BOARD_PRESET_HELTEC_V3 = 1,      /* ESP32-S3 + SX1262 (915-928 MHz) */
     LTV_BOARD_PRESET_HELTEC_V2 = 2,      /* ESP32 + SX1276 (915-928 MHz) */
     LTV_BOARD_PRESET_ESP32_RA02_433 = 3, /* Bench: ESP32 + RA-02 SX1278 (433 MHz) */
-    LTV_BOARD_PRESET_CUSTOM_SX1268 = 4   /* ESP32/S3 + SX1268 (433 MHz) */
+    LTV_BOARD_PRESET_CUSTOM_SX1268 = 4,  /* ESP32/S3 + SX1268 (433 MHz) */
+    LTV_BOARD_PRESET_CUSTOM_SX1262 = 5   /* Explicit external board (915 MHz default) */
 } ltv_board_preset_t;
 
 typedef enum {

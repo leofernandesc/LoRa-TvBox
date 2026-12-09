@@ -30,6 +30,12 @@ static ltv_board_preset_t selected_preset_from_kconfig(void)
     return LTV_BOARD_PRESET_HELTEC_V2;
 #elif defined(CONFIG_LTV_BOARD_ESP32_RA02_433)
     return LTV_BOARD_PRESET_ESP32_RA02_433;
+#elif defined(CONFIG_LTV_BOARD_CUSTOM_SX126X)
+#if defined(CONFIG_LTV_CUSTOM_SX1268)
+    return LTV_BOARD_PRESET_CUSTOM_SX1268;
+#else
+    return LTV_BOARD_PRESET_CUSTOM_SX1262;
+#endif
 #else
     return LTV_BOARD_PRESET_HELTEC_V4;
 #endif
@@ -162,6 +168,14 @@ void app_main(void)
     ESP_LOGE(TAG, "V4 revision unconfirmed; select exact FEM profile before radio initialization");
     return;
 #endif
+#if defined(CONFIG_LTV_BOARD_CUSTOM_SX127X)
+    ESP_LOGE(TAG, "Custom SX127x profile not implemented; refusing radio initialization");
+    return;
+#endif
+#if defined(CONFIG_LTV_BOARD_CUSTOM_SX126X) && !defined(CONFIG_LTV_CUSTOM_SX126X_CONFIRMED)
+    ESP_LOGE(TAG, "External SX126x hardware unconfirmed; refusing radio initialization");
+    return;
+#endif
     esp_err_t ret = nvs_flash_init();
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "NVS init failed (%s); refusing automatic erase", esp_err_to_name(ret));
@@ -187,6 +201,36 @@ void app_main(void)
     board.band = LTV_BAND_915_928;
 #endif
 
+#if defined(CONFIG_LTV_BOARD_CUSTOM_SX126X)
+    board.spi_clock_hz = CONFIG_LTV_CUSTOM_SPI_HZ;
+    board.has_tcxo_dio3 = CONFIG_LTV_CUSTOM_TCXO_MV != 0;
+    board.tcxo_Mv = CONFIG_LTV_CUSTOM_TCXO_MV;
+#if defined(CONFIG_LTV_CUSTOM_DIO2_RF_SWITCH)
+    board.dio2_rf_switch = true;
+#else
+    board.dio2_rf_switch = false;
+#endif
+    /* External modules needing independent RXEN/TXEN or a different FEM
+     * truth table require their own verified bus implementation. */
+    if (board.pins.fem_csd_gpio >= 0 || board.pins.fem_cps_gpio >= 0 ||
+        board.pins.vext_gpio >= 0 || board.pins.busy_gpio < 0 ||
+        board.pins.dio_irq_gpio < 0 ||
+        (board.chip == LTV_CHIP_SX1268 && board.band != LTV_BAND_433_ISM)) {
+        ESP_LOGE(TAG, "Unsupported external SX126x wiring/band");
+        return;
+    }
+#endif
+    const int radio_pins[] = {board.pins.mosi_gpio, board.pins.miso_gpio,
+        board.pins.sck_gpio, board.pins.nss_gpio, board.pins.rst_gpio,
+        board.pins.busy_gpio, board.pins.dio_irq_gpio, board.pins.vext_gpio,
+        board.pins.fem_csd_gpio, board.pins.fem_cps_gpio};
+    for (size_t k = 0; k < sizeof(radio_pins)/sizeof(radio_pins[0]); ++k) {
+        if (radio_pins[k] >= 0 && (radio_pins[k] == CONFIG_LTV_TVBOX_UART_TX_GPIO ||
+                                  radio_pins[k] == CONFIG_LTV_TVBOX_UART_RX_GPIO)) {
+            ESP_LOGE(TAG, "Radio and TV Box UART GPIO conflict");
+            return;
+        }
+    }
     ltv_bus_port_t bus;
     if (ltv_esp_init_bus_port(&board, &bus) != LTV_RADIO_OK) {
         ESP_LOGE(TAG, "Failed to initialize SPI/GPIO bus for LoRa transceiver");

@@ -133,7 +133,12 @@ static ltv_radio_status_t sx126x_init_impl(ltv_radio_hal_t *radio)
 
     /* Heltec V3 & V4 wire DIO3 to a 1.8V TCXO */
     if (radio->board.has_tcxo_dio3) {
-        uint8_t tcxo_v = (radio->board.tcxo_Mv <= 1800u) ? 0x02u : 0x07u;
+        static const uint16_t tcxo_mv[] = {1600,1700,1800,2200,2400,2700,3000,3300};
+        uint8_t tcxo_v = 0u;
+        while (tcxo_v < sizeof(tcxo_mv)/sizeof(tcxo_mv[0]) &&
+               tcxo_mv[tcxo_v] != radio->board.tcxo_Mv) ++tcxo_v;
+        if (tcxo_v == sizeof(tcxo_mv)/sizeof(tcxo_mv[0]))
+            return LTV_RADIO_ERR_INVALID_ARG;
         /* Timeout 5 ms => 5000 / 15.625 = 320 (0x000140) */
         uint8_t cmd_tcxo[5] = {SX126X_CMD_SET_DIO3_TCXO_CTRL, tcxo_v, 0x00u, 0x01u, 0x40u};
         st = sx126x_xfer(ctx, cmd_tcxo, NULL, sizeof(cmd_tcxo));
