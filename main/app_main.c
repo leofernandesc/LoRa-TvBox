@@ -226,6 +226,11 @@ void app_main(void)
         return;
     }
 #endif
+#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+    /* Conservative SPI during physical bring-up; RF settings unchanged. */
+    board.spi_clock_hz = 2000000u;
+    ESP_LOGI(TAG, "BENCH_SPI_HZ=%lu", (unsigned long)board.spi_clock_hz);
+#endif
     const int radio_pins[] = {board.pins.mosi_gpio, board.pins.miso_gpio,
         board.pins.sck_gpio, board.pins.nss_gpio, board.pins.rst_gpio,
         board.pins.busy_gpio, board.pins.dio_irq_gpio, board.pins.vext_gpio,

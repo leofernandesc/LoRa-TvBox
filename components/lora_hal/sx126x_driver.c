@@ -2,6 +2,7 @@
 #include <string.h>
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
+#include "sdkconfig.h"
 #define SX126X_DIAG(...) ESP_LOGE("sx126x", __VA_ARGS__)
 #else
 #define SX126X_DIAG(...) ((void)0)
@@ -70,6 +71,9 @@ static ltv_radio_status_t sx126x_xfer(ltv_sx126x_ctx_t *ctx, const uint8_t *tx, 
     ctx->bus.set_nss(ctx->bus.ctx, 0);
     int rc = ctx->bus.spi_transfer(ctx->bus.ctx, tx, rx, len);
     ctx->bus.set_nss(ctx->bus.ctx, 1);
+    /* BUSY can assert up to 600 ns after NSS rises. Do not let the next
+     * pre-command BUSY check race that edge (Semtech SX1261/2 SPI timing). */
+    ctx->bus.delay_us(ctx->bus.ctx, 1u);
     if (rc != 0) SX126X_DIAG("SPI transfer failed opcode=0x%02x rc=%d", tx[0], rc);
     return (rc == 0) ? LTV_RADIO_OK : LTV_RADIO_ERR_BUS;
 }
@@ -101,6 +105,20 @@ static ltv_radio_status_t sx126x_read_reg(ltv_sx126x_ctx_t *ctx, uint16_t addr, 
     if (st == LTV_RADIO_OK) {
         memcpy(out, &rx[4], n);
     }
+    return st;
+}
+
+static ltv_radio_status_t sx126x_read_buffer(ltv_sx126x_ctx_t *ctx, uint8_t offset,
+                                               uint8_t *out, uint8_t len)
+{
+    if (len && !out) return LTV_RADIO_ERR_INVALID_ARG;
+    if (!len) return LTV_RADIO_OK;
+    uint8_t tx[3u + LTV_LORA_MAX_PAYLOAD_BYTES] = {0};
+    uint8_t rx[3u + LTV_LORA_MAX_PAYLOAD_BYTES] = {0};
+    tx[0] = SX126X_CMD_READ_BUFFER;
+    tx[1] = offset;
+    ltv_radio_status_t st = sx126x_xfer(ctx, tx, rx, 3u + (size_t)len);
+    if (st == LTV_RADIO_OK) memcpy(out, rx + 3u, len);
     return st;
 }
 
@@ -418,6 +436,16 @@ static ltv_radio_status_t sx126x_transmit_impl(ltv_radio_hal_t *radio, const uin
     if (st != LTV_RADIO_OK) {
         return st;
     }
+#if defined(ESP_PLATFORM) && defined(CONFIG_LTV_BENCH_USB_SESSION)
+    /* Check the exact bytes staged in radio memory before enabling TX. */
+    uint8_t verify[LTV_LORA_MAX_PAYLOAD_BYTES];
+    st = sx126x_read_buffer(ctx, 0u, verify, len);
+    if (st != LTV_RADIO_OK || (len && memcmp(verify, payload, len) != 0)) {
+        SX126X_DIAG("TX_FIFO_VERIFY_FAIL len=%u st=%d", len, (int)st);
+        return st != LTV_RADIO_OK ? st : LTV_RADIO_ERR_BUS;
+    }
+    ESP_LOGI("sx126x", "TX_FIFO_VERIFY_PASS len=%u", len);
+#endif
 
     uint8_t cmd_pktp[7] = {
         SX126X_CMD_SET_PACKET_PARAMS,
@@ -542,59 +570,48 @@ static ltv_radio_status_t sx126x_poll_rx_impl(ltv_radio_hal_t *radio, uint8_t *b
                                               size_t buf_cap, ltv_rx_result_t *out)
 {
     ltv_sx126x_ctx_t *ctx = (ltv_sx126x_ctx_t *)radio->impl;
-    if (!ctx->initialized || !out) {
-        return LTV_RADIO_ERR_INVALID_ARG;
-    }
+    if (!ctx->initialized || !out) return LTV_RADIO_ERR_INVALID_ARG;
     memset(out, 0, sizeof(*out));
 
     uint16_t irq = 0u;
     ltv_radio_status_t st = sx126x_get_irq(ctx, &irq);
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
-    if ((irq & (SX126X_IRQ_RX_DONE | SX126X_IRQ_CRC_ERR | SX126X_IRQ_HEADER_ERR)) == 0u) {
+    if (st != LTV_RADIO_OK) return st;
+    if (!(irq & (SX126X_IRQ_RX_DONE | SX126X_IRQ_CRC_ERR | SX126X_IRQ_HEADER_ERR)))
         return LTV_RADIO_OK;
-    }
 
-    (void)sx126x_clear_irq(ctx, irq);
-    if ((irq & (SX126X_IRQ_CRC_ERR | SX126X_IRQ_HEADER_ERR)) != 0u) {
+    st = sx126x_clear_irq(ctx, irq);
+    if (st != LTV_RADIO_OK) return st;
+    if (irq & (SX126X_IRQ_CRC_ERR | SX126X_IRQ_HEADER_ERR)) {
         out->crc_error = true;
+#if defined(ESP_PLATFORM) && defined(CONFIG_LTV_BENCH_USB_SESSION)
+        ESP_LOGW("sx126x", "RX_REJECT irq=0x%04x crc_or_header_error", irq);
+#endif
         return LTV_RADIO_ERR_CRC;
     }
 
     uint8_t tx_bs[4] = {SX126X_CMD_GET_RX_BUFFER_STATUS, 0u, 0u, 0u};
     uint8_t rx_bs[4] = {0};
     st = sx126x_xfer(ctx, tx_bs, rx_bs, sizeof(tx_bs));
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
+    if (st != LTV_RADIO_OK) return st;
     uint8_t pkt_len = rx_bs[2];
     uint8_t start_ptr = rx_bs[3];
-    if ((size_t)pkt_len > buf_cap) {
+    if ((size_t)pkt_len > buf_cap || (pkt_len && !buf)) {
+        SX126X_DIAG("RX_BUFFER_SIZE irq=0x%04x len=%u ptr=%u", irq, pkt_len, start_ptr);
         return LTV_RADIO_ERR_INVALID_ARG;
     }
-
-    uint8_t tx_rd[3u + LTV_LORA_MAX_PAYLOAD_BYTES] = {0};
-    uint8_t rx_rd[3u + LTV_LORA_MAX_PAYLOAD_BYTES] = {0};
-    tx_rd[0] = SX126X_CMD_READ_BUFFER;
-    tx_rd[1] = start_ptr;
-    tx_rd[2] = 0x00u;
-    st = sx126x_xfer(ctx, tx_rd, rx_rd, 3u + (size_t)pkt_len);
-    if (st != LTV_RADIO_OK) {
-        return st;
-    }
-    if (pkt_len > 0u && buf) {
-        memcpy(buf, &rx_rd[3], pkt_len);
-    }
+    st = sx126x_read_buffer(ctx, start_ptr, buf, pkt_len);
+    if (st != LTV_RADIO_OK) return st;
 
     uint8_t tx_ps[5] = {SX126X_CMD_GET_PACKET_STATUS, 0u, 0u, 0u, 0u};
     uint8_t rx_ps[5] = {0};
     st = sx126x_xfer(ctx, tx_ps, rx_ps, sizeof(tx_ps));
-    if (st == LTV_RADIO_OK) {
-        out->rssi_dbm = (int16_t)(-((int16_t)rx_ps[2]) / 2);
-        out->snr_db = (int8_t)(((int8_t)rx_ps[3]) / 4);
-    }
-
+    if (st != LTV_RADIO_OK) return st;
+    out->rssi_dbm = (int16_t)(-((int16_t)rx_ps[2]) / 2);
+    out->snr_db = (int8_t)(((int8_t)rx_ps[3]) / 4);
+#if defined(ESP_PLATFORM) && defined(CONFIG_LTV_BENCH_USB_SESSION)
+    ESP_LOGI("sx126x", "RX_FIFO irq=0x%04x len=%u ptr=%u bs_status=0x%02x pkt_status=0x%02x raw_rssi=%u raw_snr=0x%02x raw_signal_rssi=%u",
+             irq, pkt_len, start_ptr, rx_bs[1], rx_ps[1], rx_ps[2], rx_ps[3], rx_ps[4]);
+#endif
     out->packet_received = true;
     out->length = pkt_len;
     return LTV_RADIO_OK;

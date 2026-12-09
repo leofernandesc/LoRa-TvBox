@@ -4,6 +4,7 @@
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_rom_sys.h"
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -15,16 +16,30 @@ typedef struct {
 } ltv_esp_bus_hw_t;
 
 static ltv_esp_bus_hw_t g_esp_bus;
+/* Single synchronous SPI owner. Padded, aligned internal memory prevents
+ * DMA word writes from touching caller stack objects at odd lengths. */
+#define LTV_SPI_TRANSFER_CAP 300u
+static DMA_ATTR uint8_t g_dma_tx[LTV_SPI_TRANSFER_CAP];
+static DMA_ATTR uint8_t g_dma_rx[LTV_SPI_TRANSFER_CAP];
 
 static int esp_spi_transfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
 {
     ltv_esp_bus_hw_t *hw = (ltv_esp_bus_hw_t *)ctx;
+    if (!tx || !len || len > LTV_SPI_TRANSFER_CAP) return -1;
+    size_t padded = (len + 3u) & ~(size_t)3u;
+    memset(g_dma_tx, 0, padded);
+    memcpy(g_dma_tx, tx, len);
+    if (rx) memset(g_dma_rx, 0, padded);
     spi_transaction_t t;
     memset(&t, 0, sizeof(t));
+    /* Padding is memory-only: the SX126x receives exactly len bytes. */
     t.length = len * 8u;
-    t.tx_buffer = tx;
-    t.rx_buffer = rx;
-    return (spi_device_polling_transmit(hw->spi, &t) == ESP_OK) ? 0 : -1;
+    t.rxlength = rx ? len * 8u : 0u;
+    t.tx_buffer = g_dma_tx;
+    t.rx_buffer = rx ? g_dma_rx : NULL;
+    if (spi_device_polling_transmit(hw->spi, &t) != ESP_OK) return -1;
+    if (rx) memcpy(rx, g_dma_rx, len);
+    return 0;
 }
 
 static void esp_set_nss(void *ctx, int level)

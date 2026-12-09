@@ -616,9 +616,13 @@ void ltv_dtn_node_tick(ltv_dtn_node_t *node, uint64_t now_us)
         uint8_t rx_buf[LTV_LORA_MAX_PAYLOAD_BYTES];
         ltv_rx_result_t rx_res;
         ltv_radio_status_t st = node->radio->poll_rx(node->radio, rx_buf, sizeof(rx_buf), &rx_res);
-        if (st != LTV_RADIO_OK || !rx_res.packet_received) {
+        if (st != LTV_RADIO_OK) {
+            /* CRC loss is normal link behavior, but bus/driver failures
+             * must not silently appear as an idle receiver. */
+            if (st != LTV_RADIO_ERR_CRC) node->radio_errors++;
             break;
         }
+        if (!rx_res.packet_received) break;
         handle_rx_packet(node, rx_buf, rx_res.length, rx_res.rssi_dbm, rx_res.snr_db, now_us);
     }
 

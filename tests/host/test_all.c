@@ -36,6 +36,11 @@ typedef struct {
     bool cad_started;
     bool cad_busy;
     unsigned cad_from_rx_rejected;
+    bool rx_override;
+    bool fail_packet_status;
+    uint16_t rx_irq;
+    uint8_t rx_len, rx_start, rx_rssi, rx_snr;
+    uint8_t rx_bytes[255];
     uint32_t spi_calls;
     unsigned tcxo_commands;
     uint8_t tcxo_code;
@@ -90,6 +95,20 @@ static int fake_spi_xfer(void *ctx, const uint8_t *tx, uint8_t *rx, size_t len)
             uint16_t addr = (uint16_t)(((uint16_t)tx[1] << 8) | tx[2]);
             if (addr == 0x0889u) rx[4] = c->regs_126x_tx_mod;
             if (addr == 0x08ACu) rx[4] = c->regs_126x_rx_gain;
+        } else if (c->rx_override && tx[0] == 0x02u && len == 3u) {
+            c->rx_irq &= (uint16_t)~(((uint16_t)tx[1] << 8) | tx[2]);
+        } else if (c->rx_override && tx[0] == 0x12u && len == 4u && rx) {
+            rx[2] = (uint8_t)(c->rx_irq >> 8);
+            rx[3] = (uint8_t)c->rx_irq;
+        } else if (c->rx_override && tx[0] == 0x13u && len == 4u && rx) {
+            rx[1] = 0x54u; rx[2] = c->rx_len; rx[3] = c->rx_start;
+        } else if (c->rx_override && tx[0] == 0x1Eu && rx) {
+            if (tx[1] != c->rx_start || tx[2] != 0u ||
+                len != 3u + c->rx_len) return -1;
+            memcpy(rx + 3u, c->rx_bytes, c->rx_len);
+        } else if (c->rx_override && tx[0] == 0x14u && len == 5u && rx) {
+            if (c->fail_packet_status) return -1;
+            rx[1] = 0x54u; rx[2] = c->rx_rssi; rx[3] = c->rx_snr; rx[4] = 100u;
         } else if (tx[0] == 0x12u && len >= 4u && rx) {
             /* Return TxDone (bit 0) + CadDone (bit 7) */
             rx[2] = (c->cad_started && c->cad_busy) ? 0x01u : 0u;
@@ -189,6 +208,38 @@ static void test_sx1262_and_sx1278_drivers(void)
     chip1262.cad_never_done = false;
     assert(hal1262.start_rx_continuous(&hal1262) == LTV_RADIO_OK);
     assert(hal1262.cad_check(&hal1262, &busy) == LTV_RADIO_OK && !busy);
+
+    /* Actual driver receive path: nonzero FIFO pointer, 17-byte beacon,
+     * full-length 255-byte DATA buffer, signed SNR and explicit SPI failure. */
+    chip1262.rx_override = true;
+    chip1262.rx_start = 73u;
+    chip1262.rx_rssi = 126u; chip1262.rx_snr = 0xECu; /* -63 dBm, -5 dB */
+    ltv_beacon_frame_t beacon = {0}, decoded;
+    beacon.src_id = 2u; beacon.total_bundles = 3u; beacon.inventory_digest = 0xCBB937ABu;
+    chip1262.rx_len = (uint8_t)ltv_encode_beacon(&beacon, chip1262.rx_bytes, sizeof(chip1262.rx_bytes));
+    assert(chip1262.rx_len == 17u);
+    chip1262.rx_irq = 0x0002u;
+    uint8_t received[255];
+    ltv_rx_result_t result;
+    assert(hal1262.poll_rx(&hal1262, received, sizeof(received), &result) == LTV_RADIO_OK);
+    assert(result.packet_received && result.length == 17u && result.rssi_dbm == -63 && result.snr_db == -5);
+    assert(memcmp(received, chip1262.rx_bytes, 17u) == 0);
+    assert(ltv_decode_beacon(received, result.length, &decoded) && decoded.src_id == 2u);
+    assert(chip1262.rx_irq == 0u);
+    assert(hal1262.poll_rx(&hal1262, received, sizeof(received), &result) == LTV_RADIO_OK && !result.packet_received);
+    chip1262.rx_len = 255u; chip1262.rx_start = 1u; chip1262.rx_irq = 0x0002u;
+    for (size_t k = 0; k < sizeof(chip1262.rx_bytes); ++k) chip1262.rx_bytes[k] = (uint8_t)(k ^ 0xA5u);
+    assert(hal1262.poll_rx(&hal1262, received, sizeof(received), &result) == LTV_RADIO_OK);
+    assert(result.packet_received && result.length == 255u && memcmp(received, chip1262.rx_bytes, 255u) == 0);
+    chip1262.rx_irq = 0x0042u;
+    assert(hal1262.poll_rx(&hal1262, received, sizeof(received), &result) == LTV_RADIO_ERR_CRC);
+    assert(!result.packet_received && result.crc_error);
+    chip1262.rx_irq = 0x0002u;
+    assert(hal1262.poll_rx(&hal1262, received, 16u, &result) == LTV_RADIO_ERR_INVALID_ARG && !result.packet_received);
+    chip1262.rx_irq = 0x0002u; chip1262.fail_packet_status = true;
+    assert(hal1262.poll_rx(&hal1262, received, sizeof(received), &result) == LTV_RADIO_ERR_BUS && !result.packet_received);
+    chip1262.fail_packet_status = false; chip1262.rx_override = false;
+    printf("[PASS] SX1262 FIFO RX lengths/offset, beacon decode, RSSI/SNR, CRC and SPI failure\n");
 
     /* External SX1262: no implied Heltec TCXO/FEM/pins. */
     ltv_board_config_t ext;

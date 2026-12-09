@@ -15,9 +15,55 @@
 
 static const char *TAG = "ltv_bench";
 static ltv_radio_status_t (*raw_tx)(ltv_radio_hal_t *, const uint8_t *, uint8_t, uint32_t);
+static ltv_radio_status_t (*raw_rx)(ltv_radio_hal_t *, uint8_t *, size_t, ltv_rx_result_t *);
+static ltv_radio_status_t (*raw_cad)(ltv_radio_hal_t *, bool *);
 static bool armed, used, stopped;
 static uint64_t deadline;
 static unsigned tx_attempts, tx_ok, denied;
+
+static void trace_frame(const char *direction, const uint8_t *wire, uint8_t len)
+{
+    static const char digits[] = "0123456789abcdef";
+    char hex[2u * 24u + 1u];
+    size_t n = len < 24u ? len : 24u;
+    for (size_t k = 0; k < n; ++k) {
+        hex[2u*k] = digits[wire[k] >> 4];
+        hex[2u*k+1u] = digits[wire[k] & 15u];
+    }
+    hex[2u*n] = 0;
+    ESP_LOGI(TAG, "BENCH_%s len=%u type=%u hex=%s%s", direction, len,
+             ltv_wire_peek_type(wire, len), hex, n < len ? "..." : "");
+    if (ltv_wire_peek_type(wire, len) == LTV_PKT_BEACON) {
+        ltv_beacon_frame_t b;
+        if (ltv_decode_beacon(wire, len, &b))
+            ESP_LOGI(TAG, "BENCH_%s_BEACON src=%u role=%u count=%u digest=0x%08lx scheduled=%u",
+                     direction, b.src_id, b.role, b.total_bundles,
+                     (unsigned long)b.inventory_digest, b.scheduled_peer_id);
+        else
+            ESP_LOGW(TAG, "BENCH_%s_BEACON_INVALID", direction);
+    }
+}
+
+static ltv_radio_status_t trace_rx(ltv_radio_hal_t *radio, uint8_t *buf, size_t cap,
+                                    ltv_rx_result_t *result)
+{
+    ltv_radio_status_t st = raw_rx(radio, buf, cap, result);
+    if (st != LTV_RADIO_OK)
+        ESP_LOGW(TAG, "BENCH_RX_ERROR st=%d", (int)st);
+    else if (result->packet_received) {
+        trace_frame("RX", buf, result->length);
+        ESP_LOGI(TAG, "BENCH_RX_METRICS rssi=%d snr=%d", result->rssi_dbm, result->snr_db);
+    }
+    return st;
+}
+
+static ltv_radio_status_t trace_cad(ltv_radio_hal_t *radio, bool *busy)
+{
+    ltv_radio_status_t st = raw_cad(radio, busy);
+    ESP_LOGI(TAG, "BENCH_CAD st=%d busy=%u", (int)st,
+             (st == LTV_RADIO_OK && *busy) ? 1u : 0u);
+    return st;
+}
 
 static ltv_radio_status_t gated_tx(ltv_radio_hal_t *radio, const uint8_t *wire,
                                     uint8_t len, uint32_t timeout_ms)
@@ -40,15 +86,25 @@ static ltv_radio_status_t gated_tx(ltv_radio_hal_t *radio, const uint8_t *wire,
     }
     tx_attempts++;
     ltv_radio_status_t st = raw_tx(radio, wire, len, timeout_ms);
-    if (st == LTV_RADIO_OK) tx_ok++;
+    if (st == LTV_RADIO_OK) {
+        tx_ok++;
+        trace_frame("TX", wire, len);
+    } else {
+        ESP_LOGE(TAG, "BENCH_TX_ERROR type=%u len=%u st=%d", type, len, (int)st);
+    }
     return st;
 }
 
 bool ltv_bench_install_tx_gate(ltv_radio_hal_t *radio)
 {
-    if (!radio || !radio->transmit || radio->transmit == gated_tx) return false;
+    if (!radio || !radio->transmit || !radio->poll_rx || !radio->cad_check ||
+        radio->transmit == gated_tx) return false;
     raw_tx = radio->transmit;
+    raw_rx = radio->poll_rx;
+    raw_cad = radio->cad_check;
     radio->transmit = gated_tx;
+    radio->poll_rx = trace_rx;
+    radio->cad_check = trace_cad;
     return true;
 }
 
