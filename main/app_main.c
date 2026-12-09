@@ -16,7 +16,11 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 #if defined(CONFIG_LTV_BENCH_USB_SESSION)
+#if defined(CONFIG_LTV_BENCH_AUTH_V4)
+#include "auth_rf_bench.h"
+#else
 #include "manual_rf_bench.h"
+#endif
 #endif
 
 static const char *TAG = "lora_tvbox_dtn";
@@ -48,8 +52,10 @@ static ltv_radio_hal_t g_radio;
 static ltv_sx126x_ctx_t g_sx126x;
 static ltv_sx127x_ctx_t g_sx127x;
 static ltv_bundle_store_t g_store;
+#if !defined(CONFIG_LTV_BENCH_AUTH_V4)
 static ltv_dtn_node_t g_dtn_node;
 static ltv_tvb_persist_t g_persistence;
+#endif
 
 #if !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX) && !defined(CONFIG_LTV_BENCH_USB_SESSION)
 static ltv_radio_status_t rf_tx_locked(ltv_radio_hal_t *radio, const uint8_t *payload,
@@ -60,6 +66,7 @@ static ltv_radio_status_t rf_tx_locked(ltv_radio_hal_t *radio, const uint8_t *pa
 }
 #endif
 
+#if !defined(CONFIG_LTV_BENCH_AUTH_V4)
 static esp_err_t init_tvbox_uart(void)
 {
     const uart_config_t uart_cfg = {
@@ -79,6 +86,8 @@ static esp_err_t init_tvbox_uart(void)
                        CONFIG_LTV_TVBOX_UART_RX_GPIO,
                        UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 }
+
+#endif /* !AUTH bench */
 
 #if !defined(CONFIG_LTV_BENCH_USB_SESSION)
 static void poll_tvbox_serial_bridge(uint64_t now_us)
@@ -258,7 +267,9 @@ void app_main(void)
         ESP_LOGE(TAG, "Radio HAL bind failed (%d)", (int)bind_status);
         return;
     }
-#if defined(CONFIG_LTV_BENCH_USB_SESSION)
+#if defined(CONFIG_LTV_BENCH_AUTH_V4)
+    if (!ltv_auth_bench_install_gate(&g_radio)) return;
+#elif defined(CONFIG_LTV_BENCH_USB_SESSION)
     if (!ltv_bench_install_tx_gate(&g_radio)) return;
 #elif !defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
     /* Defense in depth: the FSM is not ticked and no caller can invoke TX
@@ -304,6 +315,11 @@ void app_main(void)
 #if defined(CONFIG_LTV_ADR_ENABLE) && !defined(CONFIG_LTV_BENCH_USB_SESSION)
     cfg.adr_enabled = true;
 #endif
+#if defined(CONFIG_LTV_BENCH_AUTH_V4)
+    ltv_store_init(&g_store,cfg.node_id);
+    ltv_auth_bench_run(&g_radio,&g_store,cfg.node_id,&cfg.band_plan.discovery_mod);
+    return;
+#else
     /* Provisioned prototype group key (override via NVS in field deployment) */
     memcpy(cfg.network_psk, "LORA-DTN-UEA-V2!", 16u);
 
@@ -345,5 +361,6 @@ void app_main(void)
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 #endif
+#endif /* !AUTH bench */
 }
 #endif

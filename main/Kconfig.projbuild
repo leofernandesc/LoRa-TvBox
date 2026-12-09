@@ -149,6 +149,14 @@ menu "LoRa-TvBox DTN Configuration"
             NODE 1 ARM; NODE 2 START. One bounded attempt per boot.
             Explicit supervised authorization and compatible antennas required.
 
+    config LTV_BENCH_AUTH_V4
+        bool "Authenticated V4 manual bench (private NVS provisioning required)"
+        depends on LTV_BENCH_USB_SESSION && PARTITION_TABLE_CUSTOM
+        default n
+        help
+            Isolated opt-in V4 bench with no automatic TX, no legacy fallback,
+            and dedicated ltv_keys partition. No field deployment.
+
     config LTV_ADR_ENABLE
         bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
         default n

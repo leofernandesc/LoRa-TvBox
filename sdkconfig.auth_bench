@@ -1,0 +1,7 @@
+# Authentication bench only; layer on top of revision and node-specific bench defaults.
+CONFIG_LTV_BENCH_AUTH_V4=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.auth_bench.csv"
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+# CONFIG_LTV_EXPERIMENTAL_RF_TX is not set
+# CONFIG_LTV_ADR_ENABLE is not set
