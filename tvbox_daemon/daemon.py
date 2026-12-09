@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 import argparse
-import struct
+import sqlite3
 import time
 
 from .cobs_bridge import (
     MSG_PING,
-    MSG_PUSH_TX_ITEM,
-    MSG_RX_INGEST_ITEM,
-    MSG_SACK_REPORT,
-    MSG_STORAGE_ACK,
+    MSG_CACHE_IMPORT,
+    MSG_CACHE_ACK,
+    MSG_DURABLE_INGEST,
+    MSG_DURABLE_RECEIPT,
+    pack_record,
+    unpack_record,
     pack_tvb_frame,
     unpack_tvb_frame,
 )
@@ -28,23 +30,17 @@ class TvBoxDaemonEngine:
     def handle_esp32_frame(self, wire_frame: bytes) -> bytes | None:
         msg_type, seq, body = unpack_tvb_frame(wire_frame)
 
-        if msg_type == MSG_RX_INGEST_ITEM and len(body) >= 9:
-            # body layout: origin_id(u16 BE), bundle_seq(u32 BE), frag_idx(u8), frag_total(u8), prio(u8), payload...
-            origin_id, bundle_seq, frag_idx, frag_total, prio = struct.unpack(">HIBBB", body[:9])
-            payload = body[9:]
-            self.store.store_bundle_fragment(origin_id, bundle_seq, frag_idx, frag_total, prio, payload)
-            ack_body = bytes([1 if self.is_gateway else 0])
-            return pack_tvb_frame(MSG_STORAGE_ACK, seq, ack_body)
+        if msg_type == MSG_DURABLE_INGEST:
+            origin_id, bundle_seq, frag_idx, frag_total, prio, created_at_s, payload = unpack_record(body)
+            try:
+                self.store.store_bundle_fragment(origin_id, bundle_seq, frag_idx,
+                                                 frag_total, prio, payload, created_at_s)
+            except (ValueError, sqlite3.Error):
+                return pack_tvb_frame(MSG_DURABLE_RECEIPT, seq, b"\x00" + body)
+            return pack_tvb_frame(MSG_DURABLE_RECEIPT, seq, b"\x01" + body)
 
-        if msg_type == MSG_SACK_REPORT and len(body) >= 10:
-            peer_id, gw_flag, origin_id, bundle_seq, frag_idx = struct.unpack(">HBHIB", body[:10])
-            self.store.record_sack_confirmation(
-                [(origin_id, bundle_seq, frag_idx)],
-                peer_id=peer_id,
-                gateway_custody=bool(gw_flag),
-            )
-            return pack_tvb_frame(MSG_STORAGE_ACK, seq, b"\x01")
-
+        # Legacy storage and unauthenticated SACK_REPORT cannot alter custody.
+        # CACHE_ACK is RAM-only.
         return None
 
     def build_ping(self) -> bytes:
@@ -57,8 +53,10 @@ class TvBoxDaemonEngine:
         for item in self.store.select_hot_tx_window(limit=limit):
             seq = self.tx_seq & 0xFF
             self.tx_seq += 1
-            body = bytes([item["priority"] & 0x03]) + item["payload"]
-            frames.append(pack_tvb_frame(MSG_PUSH_TX_ITEM, seq, body))
+            body = pack_record(item["origin_id"], item["bundle_seq"], item["frag_idx"],
+                               item["frag_total"], item["priority"], item["created_at_s"],
+                               item["payload"])
+            frames.append(pack_tvb_frame(MSG_CACHE_IMPORT, seq, body))
         return frames
 
 
@@ -88,13 +86,31 @@ def main() -> None:
         ser.write(engine.build_ping())
         buf = bytearray()
         last_ping = time.monotonic()
+        last_cache = 0.0
+        pending: list[bytes] = []
+        in_flight: bytes | None = None
+        sent_at = 0.0
+        discard = False
         while True:
             chunk = ser.read(512)
             if chunk:
                 for b in chunk:
+                    if discard:
+                        if b == 0:
+                            discard = False
+                        continue
+                    if len(buf) >= 308:
+                        buf.clear()
+                        discard = b != 0
+                        continue
                     buf.append(b)
                     if b == 0x00:
                         try:
+                            msg, seq, body = unpack_tvb_frame(bytes(buf))
+                            if msg == MSG_CACHE_ACK and in_flight is not None:
+                                _, expected_seq, expected_body = unpack_tvb_frame(in_flight)
+                                if seq == expected_seq and body in (b"\x01" + expected_body, b"\x00" + expected_body):
+                                    in_flight = None
                             reply = engine.handle_esp32_frame(bytes(buf))
                             if reply:
                                 ser.write(reply)
@@ -104,6 +120,18 @@ def main() -> None:
             if time.monotonic() - last_ping >= 2.0:
                 ser.write(engine.build_ping())
                 last_ping = time.monotonic()
+            now = time.monotonic()
+            # Reload bounded window after reset, with exact stop-and-wait ACK.
+            if in_flight is not None and now - sent_at >= 1.0:
+                in_flight = None
+                pending.clear()
+            if in_flight is None and not pending and now - last_cache >= 2.0:
+                pending = engine.build_hot_tx_frames(limit=16)
+                last_cache = now
+            if in_flight is None and pending:
+                in_flight = pending.pop(0)
+                ser.write(in_flight)
+                sent_at = now
 
 
 if __name__ == "__main__":

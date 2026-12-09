@@ -8,7 +8,10 @@ from pathlib import Path
 
 from sim.dtn_sim import simulate_mobile_pass, simulate_port_contention
 from sim.lora_phy import LoRaProfile, lora_time_on_air_s
-from tvbox_daemon.cobs_bridge import MSG_RX_INGEST_ITEM, MSG_STORAGE_ACK, pack_tvb_frame, unpack_tvb_frame
+from tvbox_daemon.cobs_bridge import (
+    MSG_DURABLE_INGEST, MSG_DURABLE_RECEIPT, MSG_CACHE_IMPORT, MSG_SACK_REPORT,
+    pack_record, unpack_record, pack_tvb_frame, unpack_tvb_frame,
+)
 from tvbox_daemon.daemon import TvBoxDaemonEngine
 from tvbox_daemon.sqlite_store import TvBoxSqliteStore
 from tvbox_daemon.telemetry_codec import (
@@ -76,12 +79,12 @@ class LoRaTvBoxPythonSuite(unittest.TestCase):
             chunk_payload, _ = encode_chunk(samples)
 
             # Ingest telemetry chunk via simulated ESP32 COBS frame
-            body = struct.pack(">HIBBB", 1, 10, 0, 1, 1) + chunk_payload
-            wire = pack_tvb_frame(MSG_RX_INGEST_ITEM, 9, body)
+            body = pack_record(1, 10, 0, 1, 1, EPOCH_2026_UTC, chunk_payload)
+            wire = pack_tvb_frame(MSG_DURABLE_INGEST, 9, body)
             reply = engine.handle_esp32_frame(wire)
             self.assertIsNotNone(reply)
-            rtype, rseq, _ = unpack_tvb_frame(reply or b"")
-            self.assertEqual((rtype, rseq), (MSG_STORAGE_ACK, 9))
+            rtype, rseq, receipt = unpack_tvb_frame(reply or b"")
+            self.assertEqual((rtype, rseq, receipt), (MSG_DURABLE_RECEIPT, 9, b"\x01" + body))
             self.assertEqual(store.count_readings(), 5)
             self.assertEqual(store.count_active_bundles(), 1)
 
@@ -99,6 +102,43 @@ class LoRaTvBoxPythonSuite(unittest.TestCase):
             # Gateway SACK purges confirmed bundle
             store.record_sack_confirmation([(1, 10, 0)], peer_id=99, gateway_custody=True)
             self.assertEqual(store.count_active_bundles(), 2)
+            store.close()
+
+    def test_durable_identity_and_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "persist.sqlite3"
+            store = TvBoxSqliteStore(path)
+            self.assertEqual(store.conn.execute("PRAGMA synchronous").fetchone()[0], 2)
+            self.assertEqual(store.enqueue_local(42, 1, b"record", 1767225600), 1)
+            engine = TvBoxDaemonEngine(store, is_gateway=True)
+            body = pack_record(77, 900, 0, 1, 2, 1767225601, b"other boat")
+            request = pack_tvb_frame(MSG_DURABLE_INGEST, 4, body)
+            for _ in range(2):
+                self.assertEqual(unpack_tvb_frame(engine.handle_esp32_frame(request)),
+                                 (MSG_DURABLE_RECEIPT, 4, b"\x01" + body))
+            conflict = pack_record(77, 900, 0, 1, 2, 1767225601, b"bad")
+            self.assertEqual(unpack_tvb_frame(engine.handle_esp32_frame(
+                pack_tvb_frame(MSG_DURABLE_INGEST, 5, conflict))),
+                (MSG_DURABLE_RECEIPT, 5, b"\x00" + conflict))
+            store.conn.execute("CREATE TRIGGER fail_insert BEFORE INSERT ON dtn_bundles "
+                               "WHEN NEW.origin_id=88 BEGIN SELECT RAISE(ABORT,'write failure'); END")
+            failed = pack_record(88, 1, 0, 1, 1, 0, b"not committed")
+            self.assertEqual(unpack_tvb_frame(engine.handle_esp32_frame(
+                pack_tvb_frame(MSG_DURABLE_INGEST, 6, failed))),
+                (MSG_DURABLE_RECEIPT, 6, b"\x00" + failed))
+            self.assertEqual(store.count_active_bundles(), 2)
+            self.assertIsNone(engine.handle_esp32_frame(pack_tvb_frame(
+                MSG_SACK_REPORT, 7, struct.pack(">HBHIB", 99, 1, 77, 900, 0))))
+            store.close()
+            store = TvBoxSqliteStore(path)
+            self.assertEqual(store.count_active_bundles(), 2)
+            self.assertEqual(store.enqueue_local(42, 1, b"next", 1767225602), 2)
+            records = []
+            for frame in TvBoxDaemonEngine(store).build_hot_tx_frames():
+                kind, _, payload = unpack_tvb_frame(frame)
+                self.assertEqual(kind, MSG_CACHE_IMPORT)
+                records.append(unpack_record(payload))
+            self.assertIn((77, 900, 0, 1, 2, 1767225601, b"other boat"), records)
             store.close()
 
     def test_simulator_toa_and_gain(self) -> None:

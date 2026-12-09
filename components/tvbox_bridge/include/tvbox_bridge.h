@@ -22,8 +22,28 @@ typedef enum {
     LTV_TVB_MSG_RX_INGEST_ITEM   = 0x11, /* ESP32 -> TV Box: persist received LoRa bundle in SQLite */
     LTV_TVB_MSG_STORAGE_ACK      = 0x12, /* TV Box -> ESP32: SQLite WAL commit confirmed */
     LTV_TVB_MSG_SACK_REPORT      = 0x13, /* ESP32 -> TV Box: notify peer replication or Gateway purge */
+    LTV_TVB_MSG_CACHE_IMPORT     = 0x14,
+    LTV_TVB_MSG_CACHE_ACK        = 0x15,
+    LTV_TVB_MSG_DURABLE_INGEST   = 0x16,
+    LTV_TVB_MSG_DURABLE_RECEIPT  = 0x17,
     LTV_TVB_MSG_RADIO_TELEMETRY  = 0x20  /* ESP32 -> TV Box: RSSI/SNR/burst link metrics */
 } ltv_tvb_msg_type_t;
+
+#define LTV_TVB_RECORD_HEADER_BYTES 13u
+#define LTV_TVB_RECORD_PAYLOAD_MAX 240u
+#define LTV_TVB_RECORD_MAX_BYTES (LTV_TVB_RECORD_HEADER_BYTES + LTV_TVB_RECORD_PAYLOAD_MAX)
+typedef struct {
+    uint16_t origin_id;
+    uint32_t bundle_seq;
+    uint8_t frag_idx, frag_total, priority;
+    uint32_t created_at_s; /* Original UTC; zero means unknown */
+    uint8_t payload_len;
+    uint8_t payload[LTV_TVB_RECORD_PAYLOAD_MAX];
+} ltv_tvb_record_t;
+/* BE origin(2), seq(4), index(1), total(1), priority(1), UTC(4), payload.
+ * ACK/receipt body: status (1=accepted, 0=rejected) + exact record. */
+size_t ltv_tvb_encode_record(const ltv_tvb_record_t *r, uint8_t *out, size_t cap);
+bool ltv_tvb_decode_record(const uint8_t *body, size_t len, ltv_tvb_record_t *r);
 
 uint16_t ltv_crc16_ccitt(const uint8_t *data, size_t len);
 

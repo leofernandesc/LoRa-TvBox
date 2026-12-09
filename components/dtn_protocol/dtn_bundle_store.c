@@ -216,6 +216,33 @@ bool ltv_store_ingest_burst_frame(ltv_bundle_store_t *store,
     return true;
 }
 
+bool ltv_store_import_cached(ltv_bundle_store_t *store,
+                             const ltv_data_burst_frame_t *frame,
+                             uint32_t created_at_s)
+{
+    if (!store || !frame) return false;
+    for (size_t i = 0; i < LTV_STORE_MAX_ITEMS; ++i) {
+        const ltv_store_item_t *it = &store->items[i];
+        if (it->valid && it->origin_id == frame->origin_id &&
+            it->bundle_seq == frame->bundle_seq && it->frag_idx == frame->frag_idx &&
+            it->sqlite_backed && it->created_at_s && created_at_s &&
+            it->created_at_s != created_at_s)
+            return false;
+    }
+    if (!ltv_store_ingest_burst_frame(store, frame, created_at_s, NULL, NULL))
+        return false;
+    for (size_t i = 0; i < LTV_STORE_MAX_ITEMS; ++i) {
+        ltv_store_item_t *it = &store->items[i];
+        if (it->valid && it->origin_id == frame->origin_id &&
+            it->bundle_seq == frame->bundle_seq && it->frag_idx == frame->frag_idx) {
+            if (!it->sqlite_backed || created_at_s) it->created_at_s = created_at_s;
+            it->sqlite_backed = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 const ltv_reasm_entry_t *ltv_store_find_reassembled(const ltv_bundle_store_t *store,
                                                     uint16_t origin_id,
                                                     uint32_t bundle_seq)

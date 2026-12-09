@@ -8,7 +8,35 @@ MSG_PUSH_TX_ITEM = 0x10
 MSG_RX_INGEST_ITEM = 0x11
 MSG_STORAGE_ACK = 0x12
 MSG_SACK_REPORT = 0x13
+MSG_CACHE_IMPORT = 0x14
+MSG_CACHE_ACK = 0x15
+MSG_DURABLE_INGEST = 0x16
+MSG_DURABLE_RECEIPT = 0x17
 MSG_RADIO_TELEMETRY = 0x20
+
+import struct
+
+RECORD_HEADER = struct.Struct(">HIBBBI")
+RECORD_MAX = 253
+
+def pack_record(origin_id: int, bundle_seq: int, frag_idx: int, frag_total: int,
+                priority: int, created_at_s: int, payload: bytes) -> bytes:
+    if not (1 <= origin_id <= 65535 and 1 <= bundle_seq <= 0xFFFFFFFF
+            and 1 <= frag_total <= 255 and 0 <= frag_idx < frag_total
+            and 0 <= priority <= 3 and 0 <= created_at_s <= 0xFFFFFFFF
+            and len(payload) <= 240):
+        raise ValueError("Invalid DTN record")
+    return RECORD_HEADER.pack(origin_id, bundle_seq, frag_idx, frag_total,
+                              priority, created_at_s) + payload
+
+def unpack_record(body: bytes) -> tuple[int, int, int, int, int, int, bytes]:
+    if not RECORD_HEADER.size <= len(body) <= RECORD_MAX:
+        raise ValueError("Invalid DTN record length")
+    fields = RECORD_HEADER.unpack_from(body)
+    payload = body[RECORD_HEADER.size:]
+    pack_record(*fields, payload)
+    return (*fields, payload)
+
 
 
 def crc16_ccitt(data: bytes) -> int:
@@ -76,7 +104,7 @@ def unpack_tvb_frame(wire: bytes) -> tuple[int, int, bytes]:
     if wire.endswith(b"\x00"):
         wire = wire[:-1]
     raw = cobs_decode(wire)
-    if len(raw) < 4:
+    if not 4 <= len(raw) <= 304:
         raise ValueError("Frame too short")
     rx_crc = (raw[-2] << 8) | raw[-1]
     calc_crc = crc16_ccitt(raw[:-2])

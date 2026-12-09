@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
+from .cobs_bridge import pack_record
 from .telemetry_codec import CHUNK_MAGIC, SINGLE_BYTES, SensorSample, decode_chunk, decode_sample
 
 
@@ -21,9 +22,13 @@ class TvBoxSqliteStore:
     def _init_schema(self) -> None:
         cur = self.conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL;")
-        cur.execute("PRAGMA synchronous=NORMAL;")
+        cur.execute("PRAGMA synchronous=FULL;")
         cur.executescript(
             """
+            CREATE TABLE IF NOT EXISTS origin_counters (
+                origin_id INTEGER PRIMARY KEY,
+                next_seq INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS dtn_bundles (
                 origin_id       INTEGER NOT NULL,
                 bundle_seq      INTEGER NOT NULL,
@@ -73,35 +78,73 @@ class TvBoxSqliteStore:
     ) -> bool:
         """Idempotently persist a bundle/fragment and auto-extract telemetry readings.
         Returns True if newly inserted, False if duplicate."""
-        ts = int(created_at_s if created_at_s is not None else time.time())
-        cur = self.conn.execute(
-            """
-            INSERT OR IGNORE INTO dtn_bundles
-                (origin_id, bundle_seq, frag_idx, frag_total, priority, created_at_s, payload)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (origin_id, bundle_seq, frag_idx, frag_total, priority, ts, payload),
+        ts = int(created_at_s if created_at_s is not None else 0)
+        pack_record(origin_id, bundle_seq, frag_idx, frag_total, priority, ts, payload)
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            return self._store_fragment(origin_id, bundle_seq, frag_idx, frag_total,
+                                        priority, payload, ts)
+
+    def _store_fragment(self, origin_id: int, bundle_seq: int, frag_idx: int,
+                        frag_total: int, priority: int, payload: bytes, ts: int) -> bool:
+        existing = self.conn.execute(
+            "SELECT frag_total, priority, created_at_s, payload FROM dtn_bundles "
+            "WHERE origin_id=? AND bundle_seq=? AND frag_idx=?",
+            (origin_id, bundle_seq, frag_idx),
+        ).fetchone()
+        if existing is not None:
+            if (existing["frag_total"] != frag_total or existing["priority"] != priority
+                    or existing["payload"] != payload
+                    or (ts and existing["created_at_s"] and existing["created_at_s"] != ts)):
+                raise ValueError("Conflicting immutable record")
+            if ts and not existing["created_at_s"]:
+                self.conn.execute(
+                    "UPDATE dtn_bundles SET created_at_s=? WHERE origin_id=? AND bundle_seq=? AND frag_idx=?",
+                    (ts, origin_id, bundle_seq, frag_idx),
+                )
+            return False
+        self.conn.execute(
+            "INSERT INTO dtn_bundles "
+            "(origin_id,bundle_seq,frag_idx,frag_total,priority,created_at_s,payload) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (origin_id,bundle_seq,frag_idx,frag_total,priority,ts,payload),
         )
-        inserted = cur.rowcount > 0
-
-        # Auto-unpack single-fragment compressed telemetry chunks or standalone 18B records
-        if inserted and frag_total == 1 and payload:
+        if frag_total == 1 and payload:
             samples: list[SensorSample] = []
-            if payload[0] == CHUNK_MAGIC:
-                try:
+            try:
+                if payload[0] == CHUNK_MAGIC:
                     samples = decode_chunk(payload)
-                except ValueError:
-                    samples = []
-            elif len(payload) == SINGLE_BYTES:
-                try:
+                elif len(payload) == SINGLE_BYTES:
                     samples = [decode_sample(payload)]
-                except ValueError:
-                    samples = []
+            except ValueError:
+                samples = []
             if samples:
-                self._insert_samples(samples, ts)
+                self._insert_samples(samples, int(time.time()))
+        return True
 
-        self.conn.commit()
-        return inserted
+    def enqueue_local(self, origin_id: int, priority: int, payload: bytes,
+                      created_at_s: int) -> int:
+        """Atomically allocate and persist a single-fragment local bundle."""
+        pack_record(origin_id, 1, 0, 1, priority, created_at_s, payload)
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            counter = self.conn.execute(
+                "SELECT next_seq FROM origin_counters WHERE origin_id=?", (origin_id,)
+            ).fetchone()
+            highest = self.conn.execute(
+                "SELECT COALESCE(MAX(bundle_seq),0) FROM dtn_bundles WHERE origin_id=?",
+                (origin_id,),
+            ).fetchone()[0]
+            seq = max(highest + 1, counter[0] if counter else 1)
+            if seq > 0xFFFFFFFF:
+                raise ValueError("Origin sequence exhausted")
+            self._store_fragment(origin_id, seq, 0, 1, priority, payload, created_at_s)
+            self.conn.execute(
+                "INSERT INTO origin_counters(origin_id,next_seq) VALUES (?,?) "
+                "ON CONFLICT(origin_id) DO UPDATE SET next_seq=excluded.next_seq",
+                (origin_id, seq + 1),
+            )
+            return seq
 
     def _insert_samples(self, samples: Iterable[SensorSample], ingested_at_s: int) -> None:
         self.conn.executemany(

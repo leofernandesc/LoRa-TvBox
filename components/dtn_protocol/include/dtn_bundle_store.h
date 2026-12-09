@@ -14,6 +14,7 @@ extern "C" {
 
 typedef struct {
     bool valid;
+    bool sqlite_backed; /* Imported from committed SQLite */
     bool delivered_to_gateway; /* Purged once Gateway Custody SACK arrives */
     uint8_t priority;          /* ltv_bundle_prio_t */
     uint16_t origin_id;
@@ -66,6 +67,11 @@ bool ltv_store_ingest_burst_frame(ltv_bundle_store_t *store,
                                   uint32_t now_s,
                                   bool *was_duplicate,
                                   bool *completed_large_bundle);
+
+/* Import exact persisted identity without allocating a new local sequence. */
+bool ltv_store_import_cached(ltv_bundle_store_t *store,
+                             const ltv_data_burst_frame_t *frame,
+                             uint32_t created_at_s);
 
 /* Retrieve a completed reassembled large message */
 const ltv_reasm_entry_t *ltv_store_find_reassembled(const ltv_bundle_store_t *store,

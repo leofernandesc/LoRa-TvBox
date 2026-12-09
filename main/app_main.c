@@ -58,18 +58,24 @@ static void init_tvbox_uart(void)
                        UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
 }
 
-static void poll_tvbox_serial_bridge(uint32_t now_s)
+static void poll_tvbox_serial_bridge(void)
 {
     static uint8_t frame_buf[LTV_TVB_MAX_COBS_FRAME];
     static size_t frame_pos = 0u;
+    static bool discard = false;
     uint8_t byte = 0u;
 
     while (uart_read_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, &byte, 1u, 0) == 1) {
-        if (frame_pos < sizeof(frame_buf)) {
-            frame_buf[frame_pos++] = byte;
-        } else {
-            frame_pos = 0u;
+        if (discard) {
+            if (byte == 0u) discard = false;
+            continue;
         }
+        if (frame_pos >= sizeof(frame_buf)) {
+            frame_pos = 0u;
+            discard = byte != 0u;
+            continue;
+        }
+        frame_buf[frame_pos++] = byte;
         if (byte == 0x00u) {
             uint8_t msg_type = 0u;
             uint8_t seq = 0u;
@@ -84,13 +90,32 @@ static void poll_tvbox_serial_bridge(uint32_t now_s)
                         uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT, (const char *)resp, rlen);
                     }
                     /* Heartbeat proves link liveness, never durable storage. */
+                } else if (msg_type == LTV_TVB_MSG_CACHE_IMPORT) {
+                    ltv_tvb_record_t rec;
+                    if (ltv_tvb_decode_record(body, body_len, &rec)) {
+                        ltv_data_burst_frame_t frame = {0};
+                        frame.origin_id = rec.origin_id;
+                        frame.bundle_seq = rec.bundle_seq;
+                        frame.frag_idx = rec.frag_idx;
+                        frame.frag_total = rec.frag_total;
+                        frame.priority = rec.priority;
+                        frame.payload_len = rec.payload_len;
+                        memcpy(frame.payload, rec.payload, rec.payload_len);
+                        uint8_t reply[LTV_TVB_RECORD_MAX_BYTES + 1u];
+                        reply[0] = ltv_store_import_cached(&g_store, &frame, rec.created_at_s) ? 1u : 0u;
+                        memcpy(reply + 1u, body, body_len);
+                        uint8_t wire[LTV_TVB_MAX_COBS_FRAME];
+                        size_t len = ltv_tvb_pack_frame(LTV_TVB_MSG_CACHE_ACK, seq,
+                            reply, body_len + 1u, wire, sizeof(wire));
+                        if (len) uart_write_bytes((uart_port_t)CONFIG_LTV_TVBOX_UART_PORT,
+                                                  (const char *)wire, len);
+                    }
                 } else if (msg_type == LTV_TVB_MSG_PUSH_TX_ITEM && body_len >= 2u) {
                     /* body[0] = priority, body[1..] = compressed payload or message bytes */
                     /* This legacy request lacks immutable identity and a
                      * durable transaction contract. Reject it until the
                      * identity-preserving cache import protocol is defined.
                      * In particular, never report STORAGE_ACK for a RAM enqueue. */
-                    (void)now_s;
                     ESP_LOGW(TAG, "Legacy PUSH_TX_ITEM rejected: durable bridge pending");
                 }
             }
@@ -181,7 +206,7 @@ void app_main(void)
 
     for (;;) {
         uint64_t now_us = (uint64_t)esp_timer_get_time();
-        poll_tvbox_serial_bridge((uint32_t)(now_us / 1000000ull));
+        poll_tvbox_serial_bridge();
 #if defined(CONFIG_LTV_EXPERIMENTAL_RF_TX)
         ltv_dtn_node_tick(&g_dtn_node, now_us);
 #endif

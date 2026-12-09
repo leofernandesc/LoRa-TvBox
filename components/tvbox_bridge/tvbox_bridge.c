@@ -132,3 +132,37 @@ bool ltv_tvb_unpack_frame(const uint8_t *in_wire, size_t wire_len,
     }
     return true;
 }
+
+size_t ltv_tvb_encode_record(const ltv_tvb_record_t *r, uint8_t *out, size_t cap)
+{
+    if (!r || !out || !r->origin_id || !r->bundle_seq || !r->frag_total ||
+        r->frag_idx >= r->frag_total || r->priority > 3u ||
+        r->payload_len > LTV_TVB_RECORD_PAYLOAD_MAX ||
+        cap < LTV_TVB_RECORD_HEADER_BYTES + (size_t)r->payload_len) return 0u;
+    out[0] = (uint8_t)(r->origin_id >> 8); out[1] = (uint8_t)r->origin_id;
+    for (size_t i = 0; i < 4u; ++i) {
+        out[2u+i] = (uint8_t)(r->bundle_seq >> (24u-8u*i));
+        out[9u+i] = (uint8_t)(r->created_at_s >> (24u-8u*i));
+    }
+    out[6] = r->frag_idx; out[7] = r->frag_total; out[8] = r->priority;
+    memcpy(out + LTV_TVB_RECORD_HEADER_BYTES, r->payload, r->payload_len);
+    return LTV_TVB_RECORD_HEADER_BYTES + (size_t)r->payload_len;
+}
+
+bool ltv_tvb_decode_record(const uint8_t *body, size_t len, ltv_tvb_record_t *r)
+{
+    if (!body || !r || len < LTV_TVB_RECORD_HEADER_BYTES ||
+        len > LTV_TVB_RECORD_MAX_BYTES) return false;
+    memset(r, 0, sizeof(*r));
+    r->origin_id = (uint16_t)(((uint16_t)body[0] << 8) | body[1]);
+    for (size_t i = 0; i < 4u; ++i) {
+        r->bundle_seq = (r->bundle_seq << 8) | body[2u+i];
+        r->created_at_s = (r->created_at_s << 8) | body[9u+i];
+    }
+    r->frag_idx = body[6]; r->frag_total = body[7]; r->priority = body[8];
+    r->payload_len = (uint8_t)(len - LTV_TVB_RECORD_HEADER_BYTES);
+    if (!r->origin_id || !r->bundle_seq || !r->frag_total ||
+        r->frag_idx >= r->frag_total || r->priority > 3u) return false;
+    memcpy(r->payload, body + LTV_TVB_RECORD_HEADER_BYTES, r->payload_len);
+    return true;
+}

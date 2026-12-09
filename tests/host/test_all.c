@@ -417,6 +417,37 @@ static void test_store_fail_closed(void)
     printf("[PASS] Full queue backpressure and conflicting duplicate rejection\n");
 }
 
+static void test_identity_cache_import(void)
+{
+    static ltv_bundle_store_t store;
+    ltv_store_init(&store, 1u);
+    ltv_tvb_record_t rec = {0}, decoded;
+    rec.origin_id = 77u; rec.bundle_seq = 900u; rec.frag_total = 1u;
+    rec.priority = 2u; rec.created_at_s = 0x01020304u;
+    rec.payload_len = 3u; rec.payload[0] = 0xAAu; rec.payload[2] = 0xBBu;
+    uint8_t body[LTV_TVB_RECORD_MAX_BYTES];
+    size_t n = ltv_tvb_encode_record(&rec, body, sizeof(body));
+    const uint8_t expected[] = {0x00,0x4D,0x00,0x00,0x03,0x84,0x00,0x01,0x02,
+                               0x01,0x02,0x03,0x04,0xAA,0x00,0xBB};
+    assert(n == sizeof(expected) && memcmp(body, expected, n) == 0);
+    assert(ltv_tvb_decode_record(body, n, &decoded));
+    ltv_data_burst_frame_t f = {0};
+    f.origin_id = decoded.origin_id; f.bundle_seq = decoded.bundle_seq;
+    f.frag_total = decoded.frag_total; f.priority = decoded.priority;
+    f.payload_len = decoded.payload_len;
+    memcpy(f.payload, decoded.payload, decoded.payload_len);
+    assert(ltv_store_import_cached(&store, &f, decoded.created_at_s));
+    assert(ltv_store_import_cached(&store, &f, decoded.created_at_s));
+    assert(ltv_store_count_active(&store, NULL) == 1u);
+    assert(store.items[0].origin_id == 77u && store.items[0].bundle_seq == 900u);
+    assert(store.items[0].sqlite_backed && store.items[0].created_at_s == 0x01020304u);
+    assert(!ltv_store_import_cached(&store, &f, decoded.created_at_s + 1u));
+    f.payload[0] ^= 1u;
+    assert(!ltv_store_import_cached(&store, &f, decoded.created_at_s));
+    assert(store.next_local_seq == 1u);
+    printf("[PASS] Serial record identity and idempotent RAM cache admission\n");
+}
+
 int main(void)
 {
     printf("=== Running LoRa-TvBox C Host Test Suite ===\n");
@@ -427,6 +458,7 @@ int main(void)
     run_end_to_end_dtn_network_test(LTV_BOARD_PRESET_ESP32_RA02_433, "Bench ESP32 + RA-02 433 MHz");
     test_tvbox_cobs_bridge();
     test_store_fail_closed();
+    test_identity_cache_import();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }
