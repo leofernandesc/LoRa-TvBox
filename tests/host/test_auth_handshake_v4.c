@@ -24,9 +24,13 @@ void test_auth_handshake_v4(void)
     CHECK(on==127 && !memcmp(o+on-16,ot,16) && !ltv_wire_peek_type(o,on));
     CHECK(!ltv_v4_hs_session(&a) && !ltv_v4_hs_peer(&a,&peer));
     CHECK(ltv_v4_hs_repeat(&a,tmp,sizeof(tmp))==on && !memcmp(tmp,o,on));
+    CHECK(ltv_v4_hs_verify_offer(key,o,on,&peer) && peer.src_id==1 && peer.dst_id==2);
+    CHECK(!ltv_v4_hs_verify_offer(wrong,o,on,&peer));
+    CHECK(!ltv_v4_hs_verify_offer(key,o,on-1,&peer));
     CHECK(!ltv_v4_hs_reply(&b,wrong,o,on,&accept,nr,ac,sizeof(ac)));
     for(size_t i=0;i<on;i++){
         memcpy(bad,o,on);bad[i]^=1;
+        CHECK(!ltv_v4_hs_verify_offer(key,bad,on,&peer));
         CHECK(!ltv_v4_hs_reply(&b,key,bad,on,&accept,nr,ac,sizeof(ac)) && b.phase==LTV_V4_HS_IDLE);
     }
     size_t an=ltv_v4_hs_reply(&b,key,o,on,&accept,nr,ac,sizeof(ac));

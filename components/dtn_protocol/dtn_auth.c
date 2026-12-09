@@ -178,6 +178,15 @@ bool ltv_auth_begin(ltv_auth_session_t *s, const uint8_t key[32],
     wipe(ctx,sizeof(ctx));
     return ok;
 }
+bool ltv_auth_verify_offer(const uint8_t key[32],uint16_t i,uint16_t r,uint16_t sid,
+                           const uint8_t ni[16],const uint8_t proof[16])
+{
+    if(!nonzero(key,32u) || !valid_ids(i,r,sid) || !nonzero(ni,16u))return false;
+    uint8_t ctx[AUTH_CONTEXT_BYTES];
+    auth_context(ctx,i,r,sid,ni,NULL);
+    bool ok=label_verify(key,"LTV4-OFFER",ctx,AUTH_OFFER_BYTES,proof);
+    wipe(ctx,sizeof(ctx));return ok;
+}
 bool ltv_auth_reply(ltv_auth_session_t *s, const uint8_t key[32],
                     uint16_t i, uint16_t r, uint16_t sid,
                     const uint8_t ni[16], const uint8_t offer[16],

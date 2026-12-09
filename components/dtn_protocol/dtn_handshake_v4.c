@@ -97,6 +97,16 @@ size_t ltv_v4_hs_begin(ltv_v4_hs_t *h,const uint8_t key[32],
     return copy_out(h->offer,h->offer_len,out,cap);
 }
 
+bool ltv_v4_hs_verify_offer(const uint8_t key[32],const uint8_t *in,size_t len,
+                            ltv_handshake_frame_t *peer)
+{
+    ltv_handshake_frame_t f;
+    if(!peer || !parse_neg(in,len,LTV_PKT_HS_OFFER,&f) ||
+       !verify(key,"LTV4-HS-OFFER",NULL,0,NULL,0,in,len) ||
+       !ltv_auth_verify_offer(key,f.src_id,f.dst_id,f.session_id,in+len-48u,in+len-32u))
+        return false;
+    *peer=f;return true;
+}
 size_t ltv_v4_hs_reply(ltv_v4_hs_t *h,const uint8_t key[32],
     const uint8_t *in,size_t len,const ltv_handshake_frame_t *accept,
     const uint8_t nonce[16],uint8_t *out,size_t cap)

@@ -60,6 +60,9 @@ void ltv_auth_session_reset(ltv_auth_session_t *s);
 bool ltv_auth_begin(ltv_auth_session_t *s, const uint8_t key[32],
                     uint16_t initiator, uint16_t responder, uint16_t session_id,
                     const uint8_t nonce_i[16], uint8_t offer_tag[16]);
+/* Stateless OFFER proof verification; no freshness or session activation. */
+bool ltv_auth_verify_offer(const uint8_t key[32],uint16_t i,uint16_t r,uint16_t sid,
+                           const uint8_t ni[16],const uint8_t proof[16]);
 bool ltv_auth_reply(ltv_auth_session_t *s, const uint8_t key[32],
                     uint16_t initiator, uint16_t responder, uint16_t session_id,
                     const uint8_t nonce_i[16], const uint8_t offer_tag[16],

@@ -30,6 +30,10 @@ typedef struct {
 void ltv_v4_hs_reset(ltv_v4_hs_t *h);
 size_t ltv_v4_hs_begin(ltv_v4_hs_t *h,const uint8_t key[32],
     const ltv_handshake_frame_t *offer,const uint8_t nonce[16],uint8_t *out,size_t cap);
+/* Verify canonical OFFER and both root-key proofs; output unchanged on failure.
+ * Replayable by design: only fresh CONFIRM establishes liveness. */
+bool ltv_v4_hs_verify_offer(const uint8_t key[32],const uint8_t *in,size_t len,
+                            ltv_handshake_frame_t *peer);
 size_t ltv_v4_hs_reply(ltv_v4_hs_t *h,const uint8_t key[32],
     const uint8_t *in,size_t len,const ltv_handshake_frame_t *accept,
     const uint8_t nonce[16],uint8_t *out,size_t cap);
