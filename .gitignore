@@ -26,3 +26,7 @@ sdkconfig.auth.n1
 sdkconfig.auth.n2
 sdkconfig.auth.n1.old
 sdkconfig.auth.n2.old
+
+# Local automatic authentication bench configurations
+/sdkconfig.auth.auto.n*
+/build_auth_auto_n*/

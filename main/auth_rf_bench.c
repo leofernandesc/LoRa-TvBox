@@ -13,6 +13,15 @@
 
 #define AUTH_WINDOW_US 60000000ull
 #define AUTH_MAX_TX 40u
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+#define AUTH_AUTO 1u
+#define AUTH_TARGET_SESSIONS 2u
+static ltv_v4_peers_t peers;
+static uint32_t observed_completed,first_duplicates;
+#else
+#define AUTH_AUTO 0u
+#define AUTH_TARGET_SESSIONS 1u
+#endif
 static const char *TAG="ltv_auth_bench";
 static ltv_v4_node_t node;
 static ltv_bench_security_t security;
@@ -89,6 +98,10 @@ static void status(void)
         (unsigned long)node.timeouts,(unsigned long)node.radio_errors,(unsigned long)node.security_errors,
         (unsigned long)node.cad_busy,(unsigned long)node.store->stats_rx_unique,
         (unsigned long)node.store->stats_rx_duplicates,(unsigned long)node.store->stats_gateway_purged);
+    ESP_LOGI(TAG,"AUTH_AUTO_STATUS auto=%u completed=%lu active_peer=%u charged_us=%llu credit_us=%llu airtime_denied=%lu",
+        AUTH_AUTO,(unsigned long)node.completed_encounters,node.cfg.peer_id && node.peers?node.cfg.peer_id:0u,
+        (unsigned long long)node.airtime_charged_us,(unsigned long long)node.airtime_credit_us,
+        (unsigned long)node.airtime_denied);
     ESP_LOGI(TAG,"AUTH_RAM node_bytes=%u store_bytes=%u internal_free=%u internal_min=%u stack_hwm_bytes=%u",
         (unsigned)sizeof(node),(unsigned)sizeof(*node.store),
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
@@ -103,10 +116,17 @@ static void finish(const char *reason)
     ltv_bench_security_clear(&security);
     ltv_radio_status_t st=node.radio->standby(node.radio);
     bool exact=records();
-    bool pass=clean && exact && node.sessions==1u && node.sacks_tx && node.sacks_rx &&
+    bool pass=clean && exact && node.sessions==AUTH_TARGET_SESSIONS && node.sacks_tx && node.sacks_rx &&
         node.physical_rx>=4u && !node.timeouts && !node.radio_errors &&
         !node.security_errors && !denied && attempts==tx_ok && st==LTV_RADIO_OK &&
         !strcmp(reason,"session_end");
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+    pass=pass && node.completed_encounters==AUTH_TARGET_SESSIONS &&
+        observed_completed==AUTH_TARGET_SESSIONS && !peers.active_peer &&
+        !node.cfg.peer_id && !node.airtime_denied &&
+        node.airtime_charged_us>0u && node.store->stats_rx_unique==3u &&
+        node.store->stats_rx_duplicates==first_duplicates;
+#endif
     status();
     ESP_LOGI(TAG,"AUTH_RESULT %s reason=%s standby=%d RF_LOCKED=1",pass?"PASS":"FAIL",reason,(int)st);
 }
@@ -114,15 +134,26 @@ static void command(const char *cmd)
 {
     if(!strcmp(cmd,"STATUS")){status();return;}
     if(!strcmp(cmd,"ABORT")){if(armed)finish("abort");return;}
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+    bool arm=!strcmp(cmd,"ARM_AUTO"),start=false;
+    if(!arm || used || stopped || !security.ready){
+#else
     bool arm=!strcmp(cmd,"ARM"),start=!strcmp(cmd,"START");
     if((!arm && !start) || used || stopped || !security.ready ||
        (arm && node.cfg.node_id!=1u) || (start && node.cfg.node_id!=2u)){
+#endif
         ESP_LOGW(TAG,"AUTH_COMMAND_REJECTED");return;
     }
     used=true;
     if(node.radio->standby(node.radio)!=LTV_RADIO_OK ||
        node.radio->start_rx_continuous(node.radio)!=LTV_RADIO_OK){finish("rx_start_failed");return;}
-    deadline=(uint64_t)esp_timer_get_time()+AUTH_WINDOW_US;armed=true;
+    uint64_t now=(uint64_t)esp_timer_get_time();
+    deadline=now+AUTH_WINDOW_US;armed=true;
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+    /* Preserve the randomized startup delay relative to authorization,
+       not boot. No FSM tick has run yet. */
+    node.auto_next=now+(node.auto_next-node.auto_now);
+#endif
     if(start && !ltv_v4_node_start(&node,(uint64_t)esp_timer_get_time())){
         finish("start_failed");return;
     }
@@ -143,7 +174,14 @@ void ltv_auth_bench_run(ltv_radio_hal_t *r,ltv_bundle_store_t *store,
     ltv_v4_node_cfg_t cfg={.node_id=id,.peer_id=(uint16_t)(3u-id),.role=LTV_ROLE_BOAT_MOBILE,
         .max_slots=2,.fixed_mod=*profile,.key=ltv_bench_security_key,
         .entropy=ltv_bench_security_entropy,.security_ctx=&security};
-    if(!ltv_v4_node_init(&node,&cfg,r,store) || r->standby(r)!=LTV_RADIO_OK){
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+    uint16_t other=cfg.peer_id;cfg.peer_id=0;
+    bool initialized=ltv_v4_node_init_auto(&node,&cfg,r,store,&peers,&other,1,
+                                           (uint64_t)esp_timer_get_time());
+#else
+    bool initialized=ltv_v4_node_init(&node,&cfg,r,store);
+#endif
+    if(!initialized || r->standby(r)!=LTV_RADIO_OK){
         ltv_bench_security_clear(&security);ESP_LOGE(TAG,"AUTH_LOCKED reason=radio");return;
     }
     uint8_t p[240];
@@ -157,8 +195,8 @@ void ltv_auth_bench_run(ltv_radio_hal_t *r,ltv_bundle_store_t *store,
     err=usb_serial_jtag_driver_install(&usb);
     if(err!=ESP_OK){ltv_bench_security_clear(&security);ESP_LOGE(TAG,"AUTH_LOCKED reason=usb");return;}
     usb_serial_jtag_vfs_use_driver();
-    ESP_LOGI(TAG,"AUTH_READY node=%u peer=%u seed=3 RF_LOCKED=1 TX_MAX=%u freq=915500000 bw=500 sf=8 chip_dbm=2",
-        id,3u-id,AUTH_MAX_TX);
+    ESP_LOGI(TAG,"AUTH_READY node=%u peer=%u seed=3 RF_LOCKED=1 TX_MAX=%u freq=915500000 bw=500 sf=8 chip_dbm=2 auto=%u target=%u",
+        id,3u-id,AUTH_MAX_TX,AUTH_AUTO,AUTH_TARGET_SESSIONS);
     status();
     char line[32];size_t pos=0;bool discard=false;
     for(;;){
@@ -181,7 +219,23 @@ void ltv_auth_bench_run(ltv_radio_hal_t *r,ltv_bundle_store_t *store,
                 if(node.state!=LTV_V4_NODE_IDLE)started=true;
                 if(node.timeouts || node.radio_errors || node.security_errors || denied ||
                    !security.ready || node.state==LTV_V4_NODE_FAULT)finish("session_error");
+#if defined(CONFIG_LTV_BENCH_AUTH_AUTO_V4)
+                else if(node.airtime_denied)finish("airtime");
+                else if(node.state==LTV_V4_NODE_IDLE &&
+                        node.completed_encounters>observed_completed){
+                    observed_completed=node.completed_encounters;
+                    bool exact=records();
+                    ESP_LOGI(TAG,"AUTH_PROGRESS completed=%lu unique=%lu dup=%lu exact=%u charged_us=%llu",
+                        (unsigned long)observed_completed,(unsigned long)store->stats_rx_unique,
+                        (unsigned long)store->stats_rx_duplicates,(unsigned)exact,
+                        (unsigned long long)node.airtime_charged_us);
+                    if(!exact || store->stats_rx_unique!=3u)finish("record_mismatch");
+                    else if(observed_completed==1u)first_duplicates=store->stats_rx_duplicates;
+                    else finish("session_end");
+                }
+#else
                 else if(started && node.state==LTV_V4_NODE_IDLE)finish("session_end");
+#endif
             }
         }
         vTaskDelay(pdMS_TO_TICKS(5));

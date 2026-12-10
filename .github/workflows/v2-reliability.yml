@@ -152,3 +152,29 @@ jobs:
           python "$IDF_PATH/components/partition_table/gen_esp32part.py" build_auth/partition_table/partition-table.bin > /tmp/auth-partitions.csv
           grep -E '^ltv_keys,data,nvs,0x110000,(24K|0x6000|24576),' /tmp/auth-partitions.csv
           idf.py -B build_auth size
+
+  v4-auth-auto-bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [1, 2]
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build supervised automatic authenticated bench (no credentials)
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          idf.py -B build_auto -D SDKCONFIG="${PWD}/sdkconfig.auto.ci" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.heltec_v4_43_rxonly;sdkconfig.heltec_v4_43_bench_node${{ matrix.node }};sdkconfig.auth_bench;sdkconfig.auth_auto_bench" set-target esp32s3
+          idf.py -B build_auto build
+          grep -qx 'CONFIG_LTV_BENCH_AUTH_V4=y' sdkconfig.auto.ci
+          grep -qx 'CONFIG_LTV_BENCH_AUTH_AUTO_V4=y' sdkconfig.auto.ci
+          grep -qx 'CONFIG_LTV_NODE_ID=${{ matrix.node }}' sdkconfig.auto.ci
+          grep -qx 'CONFIG_LTV_TX_POWER_DBM=2' sdkconfig.auto.ci
+          grep -qx '# CONFIG_LTV_EXPERIMENTAL_RF_TX is not set' sdkconfig.auto.ci
+          grep -qx '# CONFIG_LTV_ADR_ENABLE is not set' sdkconfig.auto.ci
+          python "$IDF_PATH/components/partition_table/gen_esp32part.py" build_auto/partition_table/partition-table.bin > /tmp/auto-partitions.csv
+          grep -E '^ltv_keys,data,nvs,0x110000,(24K|0x6000|24576),' /tmp/auto-partitions.csv
+          idf.py -B build_auto size

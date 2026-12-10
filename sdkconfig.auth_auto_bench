@@ -1,0 +1,2 @@
+# Supervised automatic authentication bench; layer after sdkconfig.auth_bench.
+CONFIG_LTV_BENCH_AUTH_AUTO_V4=y

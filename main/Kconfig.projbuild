@@ -157,6 +157,16 @@ menu "LoRa-TvBox DTN Configuration"
             Isolated opt-in V4 bench with no automatic TX, no legacy fallback,
             and dedicated ltv_keys partition. No field deployment.
 
+    config LTV_BENCH_AUTH_AUTO_V4
+        bool "Supervised automatic V4 encounter bench (two encounters)"
+        depends on LTV_BENCH_AUTH_V4
+        default n
+        help
+            No transmissions or FSM ticks before ARM_AUTO on each device.
+            Arm responder node 2 first, then initiator node 1. Two automatic
+            encounters maximum per boot, one 60 s window and 40 TX calls.
+            Existing pairwise NVS only; never deploy as production mode.
+
     config LTV_ADR_ENABLE
         bool "Enable Opportunistic Adaptive SF / Bandwidth / TX Power"
         default n
