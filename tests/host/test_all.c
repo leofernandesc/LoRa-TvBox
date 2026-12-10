@@ -1114,6 +1114,7 @@ void test_auth_radio_v4(void);
 void test_auth_radio_faults_v4(void);
 void test_auth_peers_v4(void);
 void test_auth_auto_v4(void);
+void test_auth_network_v4(void);
 
 int main(void)
 {
@@ -1141,6 +1142,7 @@ int main(void)
     test_auth_radio_faults_v4();
     test_auth_peers_v4();
     test_auth_auto_v4();
+    test_auth_network_v4();
     printf("=== ALL C HOST TESTS PASSED ===\n");
     return 0;
 }
