@@ -1,4 +1,5 @@
 #include "dtn_fsm_v4.h"
+#include "tvbox_persistence.h"
 #include "mock_air.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -171,3 +172,98 @@ void test_auth_network_v4(void)
     printf("[PASS] V4 automatic multihop: 900 B exact, absent peer backoff, intermittent contacts and modeled airtime (AB=%llu ms, ABC=%llu ms, TX=%u)\n",
            (unsigned long long)(ab_time/1000u),(unsigned long long)(air.clock_us/1000u),air.total_transmissions);
 }
+
+/* 7.1a: exercise the existing portable serial contract on actual V4-received
+ * records. The durable peer below is a test double, NOT an SQLite process.
+ * All receipts go through COBS/CRC, and reset reload uses CACHE_IMPORT bytes. */
+static void test_v4_persistence_path(void)
+{
+    setup();
+    uint64_t limit=air.clock_us+300000000ull;
+    while(air.clock_us<limit && !(complete_at(1) && finished_pair(0,1)))step();
+    CHECK(complete_at(1) && finished_pair(0,1));
+    exact_fragments(1);
+    link(0,1,false);
+    ltv_tvb_persist_t persist;
+    ltv_tvb_persist_init(&persist);
+    uint8_t durable[4][LTV_TVB_RECORD_MAX_BYTES],wire[LTV_TVB_MAX_COBS_FRAME];
+    size_t durable_len[4]={0};
+    uint8_t body[LTV_TVB_MAX_BODY_BYTES],reply[LTV_TVB_RECORD_MAX_BYTES+1u],kind,seq;
+    size_t n,len;
+    unsigned seen=0;
+    uint64_t now=air.clock_us;
+    /* Simulate a committed first fragment with lost receipt. RAM may not
+     * mark it backed until the retried exact receipt has arrived. */
+    n=ltv_tvb_persist_next(&persist,&store[1],now,wire,sizeof(wire));
+    CHECK(n && ltv_tvb_unpack_frame(wire,n,&kind,&seq,body,sizeof(body),&len));
+    CHECK(kind==LTV_TVB_MSG_DURABLE_INGEST);
+    ltv_tvb_record_t rec;
+    CHECK(ltv_tvb_decode_record(body,len,&rec) && rec.frag_idx<4u);
+    unsigned lost=rec.frag_idx;
+    memcpy(durable[lost],body,len);durable_len[lost]=len;
+    reply[0]=1;memcpy(reply+1,body,len);
+    now+=LTV_TVB_PERSIST_TIMEOUT_US;
+    CHECK(!ltv_tvb_persist_receipt(&persist,&store[1],seq,reply,len+1u,now));
+    CHECK(persist.timeouts==1 && !persist.confirmed);
+    for(size_t i=0;i<LTV_STORE_MAX_ITEMS;i++)CHECK(!store[1].items[i].sqlite_backed);
+    now+=LTV_TVB_PERSIST_RETRY_US;
+    for(unsigned k=0;k<4;k++){
+        n=ltv_tvb_persist_next(&persist,&store[1],now,wire,sizeof(wire));
+        CHECK(n && ltv_tvb_unpack_frame(wire,n,&kind,&seq,body,sizeof(body),&len));
+        CHECK(kind==LTV_TVB_MSG_DURABLE_INGEST && ltv_tvb_decode_record(body,len,&rec));
+        CHECK(rec.origin_id==1 && rec.bundle_seq==1 && rec.frag_total==4 &&
+              rec.frag_idx<4 && rec.priority==LTV_PRIO_LARGE_FRAGMENT && rec.created_at_s==0);
+        unsigned i=rec.frag_idx;unsigned bit=1u<<i;CHECK(!(seen&bit));seen|=bit;
+        size_t off=i*240u,want=sizeof(payload)-off;if(want>240u)want=240u;
+        CHECK(rec.payload_len==want && !memcmp(rec.payload,payload+off,want));
+        if(durable_len[i])CHECK(durable_len[i]==len && !memcmp(durable[i],body,len));
+        else{durable_len[i]=len;memcpy(durable[i],body,len);}
+        reply[0]=1;memcpy(reply+1,body,len);
+        /* Wrong content must not confirm or consume the pending transaction. */
+        reply[len]^=1u;
+        CHECK(!ltv_tvb_persist_receipt(&persist,&store[1],seq,reply,len+1u,now));
+        CHECK(persist.waiting);
+        reply[len]^=1u;
+        n=ltv_tvb_pack_frame(LTV_TVB_MSG_DURABLE_RECEIPT,seq,reply,len+1u,wire,sizeof(wire));
+        CHECK(n && ltv_tvb_unpack_frame(wire,n,&kind,&seq,body,sizeof(body),&len));
+        CHECK(kind==LTV_TVB_MSG_DURABLE_RECEIPT &&
+            ltv_tvb_persist_receipt(&persist,&store[1],seq,body,len,++now));
+    }
+    CHECK(seen==15 && persist.confirmed==4 && persist.requests==5 &&
+        !ltv_tvb_persist_next(&persist,&store[1],now,wire,sizeof(wire)));
+    for(size_t i=0;i<LTV_STORE_MAX_ITEMS;i++)
+        if(store[1].items[i].valid)CHECK(store[1].items[i].sqlite_backed);
+    exact_fragments(1);CHECK(!store[1].stats_gateway_purged);
+    /* Reboot relay with empty RAM; only committed fixture records survive.
+     * Preserve fresh entropy sequence in fixture; restart radio and scheduler.
+     * The fixture's airtime counters reset with the node (known policy limit). */
+    ltv_store_init(&store[1],2);
+    ltv_tvb_persist_init(&persist);
+    measured_airtime[1]=0;attempted_tx[1]=0;
+    const uint16_t ids[]={1,3};
+    ltv_v4_node_cfg_t cfg={.node_id=2,.role=LTV_ROLE_BOAT_MOBILE,.max_slots=2,
+        .fixed_mod=mod,.key=keyfn,.entropy=entropy,.security_ctx=&cred[1]};
+    CHECK(ltv_v4_node_init_auto(&node[1],&cfg,&radio[1],&store[1],&peers[1],ids,2,air.clock_us));
+    CHECK(!ltv_store_count_active(&store[1],NULL));
+    for(unsigned i=0;i<4;i++){
+        n=ltv_tvb_pack_frame(LTV_TVB_MSG_CACHE_IMPORT,(uint8_t)(i+1),durable[i],durable_len[i],wire,sizeof(wire));
+        CHECK(n && ltv_tvb_unpack_frame(wire,n,&kind,&seq,body,sizeof(body),&len));
+        CHECK(kind==LTV_TVB_MSG_CACHE_IMPORT && ltv_tvb_decode_record(body,len,&rec));
+        ltv_data_burst_frame_t f={0};
+        f.origin_id=rec.origin_id;f.bundle_seq=rec.bundle_seq;f.frag_idx=rec.frag_idx;
+        f.frag_total=rec.frag_total;f.priority=rec.priority;f.payload_len=rec.payload_len;
+        memcpy(f.payload,rec.payload,rec.payload_len);
+        CHECK(ltv_store_import_cached(&store[1],&f,rec.created_at_s));
+    }
+    CHECK(complete_at(1));exact_fragments(1);
+    CHECK(!ltv_tvb_persist_next(&persist,&store[1],now,wire,sizeof(wire)));
+    link(1,2,true);
+    limit=air.clock_us+600000000ull;
+    while(air.clock_us<limit && !(complete_at(2) && finished_pair(1,2)))step();
+    CHECK(complete_at(2) && finished_pair(1,2));
+    exact_fragments(0);exact_fragments(1);exact_fragments(2);
+    CHECK(store[2].stats_rx_unique==4 && !store[2].stats_gateway_purged);
+    puts("[PASS] V4 serial persistence contract: exact 900 B, lost receipt retry, cache reload and authenticated relay after reboot");
+}
+
+void test_auth_v4_persistence(void){test_v4_persistence_path();}
